@@ -146,25 +146,19 @@ export async function getSampleMetabolites(datasetId, sampleId, { search = '', o
 }
 
 // A retention time as typed: "5-6" is that range, "5.2" is 5.1 to 5.3 minutes.
-function retentionTimeRange(text) {
-  const parts = String(text).split('-').map((part) => part.trim()).filter(Boolean).map(Number)
-  if (parts.length === 0 || parts.some((part) => !Number.isFinite(part))) return {}
-  if (parts.length === 1) return { rt_min: parts[0] - 0.1, rt_max: parts[0] + 0.1 }
-  return { rt_min: parts[0], rt_max: parts[1] }
-}
-
 // The Metabolite Filtering search, in the samples sampleQuery keeps (as searchSamples).
-// query: row_id, mz (within 10 ppm), rt (see retentionTimeRange), annotation, has_annotation.
+// query: the text typed in each box (row_id, mz, rt, annotation) and has_annotation.
+// The server matches it: "301" finds every m/z from 301 to 301.9999, "5.2" every RT from
+// 5.2 to 5.29, "5-6" an RT range, and row IDs and annotations match any part.
 // Each feature found: dataset, metabolite, row_id, mz, rt, annotation, detected, measured, ...
 export async function searchMetabolites(query, sampleQuery) {
-  const mz = Number(query.mz)
   const result = await post('/metabolites/search', {
     samples: sampleQuery,
     row_id: query.row_id.trim(),
-    mz: query.mz.trim() && mz > 0 ? mz : null,
+    mz: query.mz.trim(),
     mz_tolerance: 10,
     mz_unit: 'ppm',
-    ...retentionTimeRange(query.rt),
+    rt: query.rt.trim(),
     annotation: query.annotation.trim(),
     annotated_only: query.has_annotation,
     limit: 500,

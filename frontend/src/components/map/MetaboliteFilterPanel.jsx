@@ -12,8 +12,8 @@ const EMPTY_QUERY = {
 
 const QUERY_FIELDS = [
   { name: 'row_id', placeholder: 'row ID' },
-  { name: 'rt', placeholder: 'RT (min), e.g. 5.2 or 5-6' },
-  { name: 'mz', placeholder: 'row m/z (±10 ppm)' },
+  { name: 'rt', placeholder: 'RT (min), e.g. 5, 5.2 or 5-6' },
+  { name: 'mz', placeholder: 'row m/z, e.g. 301 or 301.14' },
   { name: 'annotation', placeholder: 'annotation / name' },
 ]
 
