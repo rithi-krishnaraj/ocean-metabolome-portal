@@ -4,15 +4,21 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     container_name: ocean-backend
+    # run as the host user (set by the Makefile) so the datasets it writes in backend/data stay theirs
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     volumes:
       - ./backend/data:/app/data:rw
     networks:
       - default
     restart: unless-stopped
-    env_file:
-      - .env   # optional backend settings (see README: Admin access)
+    # optional settings (see README: Admin): set them in a .env file next to this one, e.g. OCEAN_OWNERS=a,b
     environment:
       - PYTHONUNBUFFERED=1
+      - OCEAN_OWNERS=${OCEAN_OWNERS:-rithi1203,daniel}
+      - OCEAN_ADMINS=${OCEAN_ADMINS:-}
+      - ADMIN_TOKEN=${ADMIN_TOKEN:-}
+      - AUTH_SECRET=${AUTH_SECRET:-}
+      - TOKEN_DAYS=${TOKEN_DAYS:-7}
 
   frontend:
     build:
