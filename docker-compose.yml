@@ -11,12 +11,11 @@ services:
     networks:
       - default
     restart: unless-stopped
-    # optional settings (see README: Admin): set them in a .env file next to this one, e.g. OCEAN_OWNERS=a,b
+    # optional settings (see README: Admin): set them in a .env file next to this one
     environment:
       - PYTHONUNBUFFERED=1
-      - OCEAN_OWNERS=${OCEAN_OWNERS:-rithi1203,daniel}
-      - OCEAN_ADMINS=${OCEAN_ADMINS:-}
-      - ADMIN_TOKEN=${ADMIN_TOKEN:-}
+      - RITHI1203_PASSWORD=${RITHI1203_PASSWORD:-}
+      - DANIEL_PASSWORD=${DANIEL_PASSWORD:-}
       - AUTH_SECRET=${AUTH_SECRET:-}
       - TOKEN_DAYS=${TOKEN_DAYS:-7}
 

@@ -174,9 +174,9 @@
   </nav>
   <dialog id="signin-dialog" class="signin-dialog">
     <form method="dialog" class="signin">
-      <strong>Sign in with GNPS2</strong>
-      <span class="note">Adding, editing and deleting datasets is for this portal's admins. Your GNPS2 password is checked by GNPS2 and never stored here.</span>
-      <input name="username" placeholder="GNPS2 username" autocomplete="username" required>
+      <strong>Sign in</strong>
+      <span class="note">Adding, editing and deleting datasets is for this portal's admins.</span>
+      <input name="username" placeholder="Username" autocomplete="username" required>
       <input name="password" type="password" placeholder="Password" autocomplete="current-password" required>
       <p class="error" hidden></p>
       <div class="buttons"><button value="ok" class="signin-ok">Sign in</button> <button value="cancel" formnovalidate>Cancel</button></div>
@@ -210,7 +210,7 @@
       return r.status === 204 ? null : r.json();
     }
 
-    // Adding, editing and deleting: needs a GNPS2 sign-in (POST /api/auth/login) by an admin
+    // Adding, editing and deleting: needs a sign-in (POST /api/auth/login) by an admin
     function savedAuth() { try { return JSON.parse(localStorage.getItem("gnps2Auth")) || null; } catch { return null; } }
     function saveAuth(a) { try { a ? localStorage.setItem("gnps2Auth", JSON.stringify(a)) : localStorage.removeItem("gnps2Auth"); } catch {} }
     try { localStorage.removeItem("adminToken"); } catch {}  // the old shared admin token
@@ -220,7 +220,7 @@
       box.replaceChildren(a
         ? el("span", {}, "Signed in as ", el("strong", {}, a.username), " · ",
              el("a", { href: "#", onclick: e => { e.preventDefault(); signOut(); } }, "Sign out"))
-        : el("a", { href: "#", onclick: e => { e.preventDefault(); signIn().catch(() => {}); } }, "Sign in with GNPS2"));
+        : el("a", { href: "#", onclick: e => { e.preventDefault(); signIn().catch(() => {}); } }, "Sign in"));
     }
 
     async function signOut() {
@@ -239,7 +239,7 @@
         form.onsubmit = async e => {
           if (e.submitter?.value === "cancel") return;
           e.preventDefault();
-          ok.disabled = true; ok.textContent = "Checking with GNPS2…"; error.hidden = true;
+          ok.disabled = true; ok.textContent = "Checking…"; error.hidden = true;
           try {
             const r = await api("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ username: form.username.value.trim(), password: form.password.value }) });

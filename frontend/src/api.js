@@ -55,7 +55,7 @@ const get = (path) => request('GET', path)
 const post = (path, body) => request('POST', path, body)
 const datasetPath = (name) => `/datasets/${encodeURIComponent(name)}`
 
-// ---- Sign-in (GNPS2 account) ----
+// ---- Sign-in ----
 
 export async function adminLogin(username, password) {
   const data = await post('/auth/login', { username, password })
@@ -64,10 +64,6 @@ export async function adminLogin(username, password) {
   return data
 }
 
-// Who is signed in, as the server sees it now: { username, admin, owner }.
-// Owners add and remove admins; owners and admins change datasets.
-export const getMe = () => get('/auth/me')
-
 export async function adminLogout() {
   try {
     await post('/auth/logout')
@@ -75,15 +71,6 @@ export async function adminLogout() {
     clearAdminToken()
   }
 }
-
-// ---- Owners and admins ----
-
-// { admins, owners }: GNPS2 usernames; admins includes the owners (owners are admins)
-export const listAdmins = () => get('/admins')
-
-export const addAdmin = (username) => post('/admins', { username })
-
-export const removeAdmin = (username) => request('DELETE', `/admins/${encodeURIComponent(username)}`)
 
 // ---- Datasets ----
 

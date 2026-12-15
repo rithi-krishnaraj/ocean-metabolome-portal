@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AlertTriangle, CheckCircle, Link, LogOut, Plus, RefreshCw, Upload, X } from 'lucide-react'
-import { addGnpsDataset, adminLogout, getAdminName, getMe, listDatasets, uploadDataset } from '../api'
+import { addGnpsDataset, adminLogout, getAdminName, listDatasets, uploadDataset } from '../api'
 import { FileDrop, MetadataFileDrop, TABLE_FILE_TYPES } from '../components/FileDrop'
 import DatasetLibrary from '../components/admin/DatasetLibrary'
-import AdminsSection from '../components/admin/AdminsSection'
 
 const DATASET_NAME_RULE = /^[A-Za-z0-9_-]{1,100}$/
 // While a dataset is being imported, the library is loaded again this often.
@@ -34,14 +33,6 @@ export default function AdminPage({ onLogout }) {
   const [message, setMessage] = useState('')
 
   const [datasets, setDatasets] = useState([])
-  // { username, admin, owner } from the server
-  const [me, setMe] = useState(null)
-
-  useEffect(() => {
-    getMe()
-      .then(setMe)
-      .catch((e) => setError(e.message))
-  }, [])
 
   const loadDatasets = useCallback(async () => {
     try {
@@ -129,8 +120,7 @@ export default function AdminPage({ onLogout }) {
       <div className="flex-1 overflow-y-auto p-6 space-y-6">
         <div className="flex items-center justify-end gap-3 text-xs text-slate-400">
           <span>
-            Signed in to GNPS2 as <span className="text-slate-200 font-medium">{me?.username ?? getAdminName()}</span>
-            {me && ` (${me.owner ? 'owner' : 'admin'})`}
+            Signed in as <span className="text-slate-200 font-medium">{getAdminName()}</span>
           </span>
           <button onClick={logout} className="flex items-center gap-1 text-slate-400 hover:text-slate-200">
             <LogOut size={12} /> Sign out
@@ -268,8 +258,6 @@ export default function AdminPage({ onLogout }) {
         </div>
 
         <DatasetLibrary datasets={datasets} onChange={loadDatasets} onMessage={setMessage} onError={setError} />
-
-        <AdminsSection me={me} onMessage={setMessage} onError={setError} />
       </div>
     </div>
   )

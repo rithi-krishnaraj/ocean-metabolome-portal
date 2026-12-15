@@ -16,7 +16,7 @@ Start the backend in one terminal:
 cd backend
 python3 -m venv ../.venv                       # first time only
 ../.venv/bin/pip install -r requirements.txt   # first time only
-../.venv/bin/uvicorn app:app --reload --port 8002
+../.venv/bin/uvicorn app:app --reload --port 8002 --env-file ../.env
 ```
 
 Start the website in another terminal:
@@ -51,13 +51,18 @@ tables, or from the command line with `importer.py <task_id> <name>`.
 
 ## Admin
 
-The Admin page (`/admin`) asks for a GNPS2 login. Everything else is public. Passwords are
-checked with GNPS2 and never stored.
+The Admin page (`/admin`) asks for a username and password. Everything else is public.
+Only two people can sign in, rithi1203 and daniel. Their passwords go in a `.env` file
+next to `docker-compose.yml` (it isn't in git, so ask one of them for it):
 
-Owners are set with the `OCEAN_OWNERS` environment variable and can add or remove admins.
-Admins (saved in `backend/data/.admins.json`) can add, edit, hide and delete datasets.
+```
+RITHI1203_PASSWORD=...
+DANIEL_PASSWORD=...
+```
 
-Other optional settings: `OCEAN_ADMINS`, `ADMIN_TOKEN`, `AUTH_SECRET` and `TOKEN_DAYS`.
+Once signed in they can add, edit, hide and delete datasets.
+
+Other optional settings: `AUTH_SECRET` and `TOKEN_DAYS`.
 
 ## Stats
 

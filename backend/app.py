@@ -38,21 +38,14 @@ Statistics dashboard (stats.py; four analyses):
     GET    /api/stats/jobs/{job}                  a job's step, share done, seconds left; when done, its result
     DELETE /api/stats/jobs/{job}                  stop a job
 
-Adding, editing and deleting datasets needs a GNPS2 sign-in (auth.py): POST /api/auth/login
-with the GNPS2 username and password of an admin, then send `Authorization: Bearer <token>`.
-Scripts may instead send X-Admin-Token if ADMIN_TOKEN is set. Reading is always open.
+Adding, editing and deleting datasets needs a sign-in (auth.py): POST /api/auth/login
+with the username and password of rithi1203 or daniel, then send `Authorization: Bearer <token>`.
+Reading is always open.
 
 Admins can hide a dataset, or some of its metadata columns, from the public (visibility.py,
 kept in its info.json). New datasets are shown with every column. Hidden datasets and
 columns are left out of every public route; signed-in admins still see hidden datasets in
 GET /api/datasets[/{name}], with their settings.
-
-Owners and admins (admins.py). Owners are set in OCEAN_OWNERS (default rithi1203,daniel);
-admins are kept in data/.admins.json. Owners and admins add, edit and delete datasets.
-    GET    /api/admins                            every admin (owners included) and the owners
-    POST   /api/admins                            add an admin: {"username"} (owners only)
-    DELETE /api/admins/{username}                 remove an admin (owners only)
-These need a GNPS2 sign-in (not X-Admin-Token).
 
 index.html (served at /) calls these, shows the data, and adds, edits and deletes datasets.
 
@@ -79,7 +72,7 @@ import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
 from scipy import sparse
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Response, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Response, UploadFile
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
@@ -94,7 +87,6 @@ from importer import (ImportFailed, check_file_type, check_name, check_task_id, 
 from tables import DATA_DIR, TABLES, compound_names, json_rows, parquet_path
 
 APP_DIR = Path(__file__).parent
-ADMIN_TOKEN = os.environ.get("ADMIN_TOKEN") or None
 Table = Literal["features", "metadata", "annotations"]
 
 DATA_DIR.mkdir(exist_ok=True)
@@ -103,7 +95,6 @@ remove_leftovers()
 app = FastAPI(title="Ocean Portal API")
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 app.include_router(auth.router)
-app.include_router(auth.admins_router)
 
 
 def dataset_dir(name: str) -> Path:
@@ -119,17 +110,6 @@ def public_dataset_dir(name: str) -> Path:
     if visibility.is_hidden(name):
         raise HTTPException(404, f"Dataset '{name}' not found.")
     return folder
-
-
-def require_admin(user: str | None = Depends(auth.signed_in_admin),
-                  x_admin_token: str | None = Header(None)) -> str:
-    """A GNPS2-signed-in admin (Authorization: Bearer), or a script with ADMIN_TOKEN."""
-    if user:
-        return user
-    if ADMIN_TOKEN and x_admin_token and secrets.compare_digest(x_admin_token, ADMIN_TOKEN):
-        return "admin-token"
-    raise HTTPException(401, "Adding, editing and deleting datasets needs a GNPS2 sign-in "
-                             "(POST /api/auth/login).", headers={"WWW-Authenticate": "Bearer"})
 
 
 # ---- Reading tables ------------------------------------------------------------
@@ -1306,7 +1286,7 @@ def _valid(check, value: str) -> str:
     return value
 
 
-@app.post("/api/datasets", status_code=202, dependencies=[Depends(require_admin)])
+@app.post("/api/datasets", status_code=202, dependencies=[Depends(auth.require_signed_in_admin)])
 def add_dataset(new: NewDataset):
     """Add a dataset from a GNPS2 FBMN or Everything Bagel task. The workflow is read from
     the task. The import runs in the background: watch its status in GET /api/datasets."""
@@ -1319,7 +1299,7 @@ def add_dataset(new: NewDataset):
     return {"dataset_name": name, "task_id": task_id, "status": "importing"}
 
 
-@app.post("/api/datasets/upload", status_code=202, dependencies=[Depends(require_admin)])
+@app.post("/api/datasets/upload", status_code=202, dependencies=[Depends(auth.require_signed_in_admin)])
 def upload_dataset(
     dataset_name: str = Form(...),
     features: UploadFile = File(..., description="feature table"),
@@ -1362,7 +1342,7 @@ def upload_dataset(
     return {"dataset_name": name, "task_id": None, "status": "importing"}
 
 
-@app.patch("/api/datasets/{name}", dependencies=[Depends(require_admin)])
+@app.patch("/api/datasets/{name}", dependencies=[Depends(auth.require_signed_in_admin)])
 def edit_dataset(name: str, edit: DatasetEdit):
     """Rename a dataset (`dataset_name`), re-import it from another GNPS2 task (`task_id`,
     in the background; the current tables stay until the new ones are ready), hide it from
@@ -1398,7 +1378,7 @@ def edit_dataset(name: str, edit: DatasetEdit):
     return {"dataset_name": new_name, "status": "ready"}
 
 
-@app.delete("/api/datasets/{name}", status_code=204, dependencies=[Depends(require_admin)])
+@app.delete("/api/datasets/{name}", status_code=204, dependencies=[Depends(auth.require_signed_in_admin)])
 def remove_dataset(name: str):
     """Delete a dataset and its tables, or clear a failed import."""
     with imports_lock:
@@ -1415,7 +1395,7 @@ def remove_dataset(name: str):
     return Response(status_code=204)
 
 
-@app.delete("/api/imports/failed", status_code=204, dependencies=[Depends(require_admin)])
+@app.delete("/api/imports/failed", status_code=204, dependencies=[Depends(auth.require_signed_in_admin)])
 def clear_failed_imports():
     """Clear every failed import: a dataset whose first import failed leaves the list,
     and a dataset whose new import failed is listed as ready again."""
