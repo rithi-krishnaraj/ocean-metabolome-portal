@@ -1,22 +1,20 @@
-FROM python:3.10-slim
-
-# Install system dependencies needed for git-based pip requirements and builds
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    git \
-    && rm -rf /var/lib/apt/lists/*
+FROM python:3.12-slim
 
 WORKDIR /app
 
-# Copy requirements and install python packages
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy the backend source code
-COPY . .
+COPY app.py auth.py admins.py visibility.py tables.py importer.py convert.py stats.py report.py index.html ./
 
-# Expose port for FastAPI backend
-EXPOSE 8000
+# numba caches its compiled statistics kernels here (the container runs as the host user)
+ENV NUMBA_CACHE_DIR=/tmp/numba-cache
 
-# Run the FastAPI server via uvicorn
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Datasets live here (imported by importer.py); mounted from the host so they survive rebuilds.
+RUN mkdir -p /app/data
+VOLUME /app/data
+
+EXPOSE 8002
+
+# --proxy-headers: runs behind nginx-proxy in production (HTTPS terminates there)
+CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8002", "--proxy-headers", "--forwarded-allow-ips", "*"]

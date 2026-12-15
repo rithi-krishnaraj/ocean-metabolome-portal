@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, RefreshCw, X } from 'lucide-react'
 
-// Each step points at the element marked data-tour="<target>".
+// Each step highlights the element that has data-tour="<target>".
 const STEPS = [
-  { target: 'color-by', title: 'Color By', text: 'Color the samples by dataset or any metadata field.' },
+  { target: 'color-by', title: 'Color By', text: 'Color the samples by dataset, filename or any metadata field.' },
   { target: 'reset', title: 'Reset Filters', text: 'Clear every filter and return to the full map.' },
   { target: 'sample-filter', title: 'Sample Filtering', text: 'Show only samples from the metadata categories you pick.' },
   {
@@ -23,79 +23,91 @@ const STEPS = [
   },
 ]
 
+const WELCOME_SCREEN = -1
 const CARD_WIDTH = 300
-const GAP = 12
-const PAD = 6 // spotlight padding around the target
+const CARD_MARGIN = 12
+const HIGHLIGHT_PADDING = 6
 
-// Set once the tour has shown, so returning to the map from Admin doesn't show it again.
-// A page load or refresh resets it.
-let shownThisPageLoad = false
+// Set once the tour has been shown, so coming back to the map from the Admin page
+// does not show it again. Reloading the page shows it again.
+let alreadyShown = false
 
-// Welcome screen with the portal logo, shown while the map loads, followed by a short
-// tour that spotlights the main controls. Shown once per page load; Esc or Skip closes it,
-// and the tour button next to Reset Filters (restartSignal) replays it.
-export default function WelcomeTour({ loading, restartSignal = 0 }) {
-  const [open, setOpen] = useState(() => !shownThisPageLoad)
+// A welcome screen with the portal logo, shown while the map loads, followed by a short
+// tour of the main controls. Esc or Skip closes it. The "?" button in the top bar
+// increases restartCount, which starts the tour again.
+export default function WelcomeTour({ loading, restartCount = 0 }) {
+  const [open, setOpen] = useState(!alreadyShown)
+  const [step, setStep] = useState(WELCOME_SCREEN)
+  const [targetBox, setTargetBox] = useState(null)
 
   useEffect(() => {
-    shownThisPageLoad = true
+    alreadyShown = true
   }, [])
 
-  // The tour button replays the steps (skipping the welcome screen). Only a change after
-  // mount counts: the map page remounts with the old value when returning from Admin.
-  const initialSignal = useRef(restartSignal)
+  // Only a click on the "?" button restarts the tour, not the count it already had
+  // when the map page opened.
+  const startingRestartCount = useRef(restartCount)
   useEffect(() => {
-    if (restartSignal === initialSignal.current) return
-    initialSignal.current = restartSignal
+    if (restartCount === startingRestartCount.current) return
+    startingRestartCount.current = restartCount
     setStep(0)
     setOpen(true)
-  }, [restartSignal])
-  const [step, setStep] = useState(-1) // -1 = welcome screen
-  const [rect, setRect] = useState(null)
+  }, [restartCount])
 
   const close = useCallback(() => setOpen(false), [])
-  const next = useCallback(() => {
-    if (step + 1 < STEPS.length) setStep(step + 1)
-    else setOpen(false)
-  }, [step])
-  const back = useCallback(() => setStep((s) => Math.max(-1, s - 1)), [])
 
-  // Track the current target's position. Polled because some targets (the map summary)
-  // only appear once the map data arrives, and panels can shift as the page lays out.
+  const next = useCallback(() => {
+    if (step + 1 < STEPS.length) {
+      setStep(step + 1)
+    } else {
+      setOpen(false)
+    }
+  }, [step])
+
+  const back = useCallback(() => setStep((current) => Math.max(WELCOME_SCREEN, current - 1)), [])
+
+  // Follows the position of the highlighted element. It is checked regularly because
+  // some elements only appear once the map data has loaded.
   useEffect(() => {
-    if (!open || step < 0) return
+    if (!open || step === WELCOME_SCREEN) return
     const measure = () => {
-      const el = document.querySelector(`[data-tour="${STEPS[step].target}"]`)
-      const r = el?.getBoundingClientRect()
-      setRect((prev) => {
-        if (!r || r.width === 0) return null
-        if (prev && prev.top === r.top && prev.left === r.left && prev.width === r.width && prev.height === r.height) return prev
-        return { top: r.top, left: r.left, width: r.width, height: r.height }
+      const element = document.querySelector(`[data-tour="${STEPS[step].target}"]`)
+      const box = element?.getBoundingClientRect()
+      setTargetBox((previous) => {
+        if (!box || box.width === 0) return null
+        const unchanged =
+          previous &&
+          previous.top === box.top &&
+          previous.left === box.left &&
+          previous.width === box.width &&
+          previous.height === box.height
+        if (unchanged) return previous
+        return { top: box.top, left: box.left, width: box.width, height: box.height }
       })
     }
     measure()
-    const id = setInterval(measure, 250)
+    const timer = setInterval(measure, 250)
     window.addEventListener('resize', measure)
     return () => {
-      clearInterval(id)
+      clearInterval(timer)
       window.removeEventListener('resize', measure)
     }
   }, [open, step])
 
   useEffect(() => {
     if (!open) return
-    const onKey = (e) => {
-      if (e.key === 'Escape') close()
-      else if (e.key === 'ArrowRight') next()
-      else if (e.key === 'ArrowLeft') back()
+    const handleKey = (event) => {
+      if (event.key === 'Escape') close()
+      else if (event.key === 'ArrowRight') next()
+      else if (event.key === 'ArrowLeft') back()
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('keydown', handleKey)
+    return () => window.removeEventListener('keydown', handleKey)
   }, [open, close, next, back])
 
   if (!open) return null
 
-  if (step < 0) {
+  if (step === WELCOME_SCREEN) {
     return (
       <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/85 backdrop-blur-sm px-4">
         <div className="w-full max-w-lg p-8 text-center space-y-5">
@@ -109,10 +121,7 @@ export default function WelcomeTour({ loading, restartSignal = 0 }) {
             </p>
           )}
           <div className="flex gap-3 justify-center">
-            <button
-              onClick={close}
-              className="px-5 py-2.5 text-sm rounded-lg text-white hover:bg-white/10"
-            >
+            <button onClick={close} className="px-5 py-2.5 text-sm rounded-lg text-white hover:bg-white/10">
               {loading ? 'Skip tour' : 'Go to map'}
             </button>
             <button
@@ -129,32 +138,34 @@ export default function WelcomeTour({ loading, restartSignal = 0 }) {
   }
 
   const current = STEPS[step]
-  const last = step === STEPS.length - 1
+  const isLastStep = step === STEPS.length - 1
 
-  // Card below the target, or above it when there is no room; centred without a target.
-  let cardStyle = { top: '50%', left: '50%', transform: 'translate(-50%, -50%)' }
-  if (rect) {
+  // The card goes below the highlighted element, or above it when there is no room.
+  // Without an element it goes in the middle of the screen.
+  let cardPosition = { top: '50%', left: '50%', transform: 'translate(-50%, -50%)' }
+  if (targetBox) {
     const left = Math.min(
-      Math.max(GAP, rect.left + rect.width / 2 - CARD_WIDTH / 2),
-      window.innerWidth - CARD_WIDTH - GAP,
+      Math.max(CARD_MARGIN, targetBox.left + targetBox.width / 2 - CARD_WIDTH / 2),
+      window.innerWidth - CARD_WIDTH - CARD_MARGIN,
     )
-    const below = rect.top + rect.height + PAD + GAP
-    cardStyle = below + 180 < window.innerHeight
-      ? { top: below, left }
-      : { bottom: window.innerHeight - rect.top + PAD + GAP, left }
+    const belowTop = targetBox.top + targetBox.height + HIGHLIGHT_PADDING + CARD_MARGIN
+    const fitsBelow = belowTop + 180 < window.innerHeight
+    cardPosition = fitsBelow
+      ? { top: belowTop, left }
+      : { bottom: window.innerHeight - targetBox.top + HIGHLIGHT_PADDING + CARD_MARGIN, left }
   }
 
   return (
-    <div className="fixed inset-0 z-[100]" onClick={(e) => e.target === e.currentTarget && close()}>
-      {rect ? (
-        // The spotlight's huge shadow dims everything around the target.
+    <div className="fixed inset-0 z-[100]" onClick={(event) => event.target === event.currentTarget && close()}>
+      {targetBox ? (
+        // The very large shadow darkens everything around the highlighted element.
         <div
           className="fixed rounded-lg ring-2 ring-ocean-400 pointer-events-none transition-all duration-200"
           style={{
-            top: rect.top - PAD,
-            left: rect.left - PAD,
-            width: rect.width + PAD * 2,
-            height: rect.height + PAD * 2,
+            top: targetBox.top - HIGHLIGHT_PADDING,
+            left: targetBox.left - HIGHLIGHT_PADDING,
+            width: targetBox.width + HIGHLIGHT_PADDING * 2,
+            height: targetBox.height + HIGHLIGHT_PADDING * 2,
             boxShadow: '0 0 0 9999px rgba(2, 6, 23, 0.75)',
           }}
         />
@@ -164,7 +175,7 @@ export default function WelcomeTour({ loading, restartSignal = 0 }) {
 
       <div
         className="fixed bg-slate-900 border border-slate-700 rounded-xl shadow-2xl p-4 space-y-2"
-        style={{ width: CARD_WIDTH, ...cardStyle }}
+        style={{ width: CARD_WIDTH, ...cardPosition }}
         role="dialog"
         aria-label={current.title}
       >
@@ -178,7 +189,7 @@ export default function WelcomeTour({ loading, restartSignal = 0 }) {
         </div>
         <h3 className="text-sm font-semibold text-ocean-300">{current.title}</h3>
         <p className="text-sm text-slate-300">{current.text}</p>
-        {!rect && <p className="text-xs text-slate-500">This appears once the map has loaded.</p>}
+        {!targetBox && <p className="text-xs text-slate-500">This appears once the map has loaded.</p>}
         <div className="flex items-center justify-between pt-1">
           <button
             onClick={back}
@@ -191,7 +202,13 @@ export default function WelcomeTour({ loading, restartSignal = 0 }) {
             autoFocus
             className="flex items-center gap-1 px-3 py-1 text-xs rounded bg-ocean-600 hover:bg-ocean-500 text-white font-medium"
           >
-            {last ? 'Finish' : <>Next <ChevronRight size={14} /></>}
+            {isLastStep ? (
+              'Finish'
+            ) : (
+              <>
+                Next <ChevronRight size={14} />
+              </>
+            )}
           </button>
         </div>
       </div>

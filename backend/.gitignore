@@ -1,0 +1,25 @@
+# Imported datasets (rebuild with importer.py or the Admin page)
+data/*
+!data/.gitkeep
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local secrets / config
+.env
+.env.*
+*.pem
+*.key
+
+# Logs
+*.log
+
+# Editor / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store

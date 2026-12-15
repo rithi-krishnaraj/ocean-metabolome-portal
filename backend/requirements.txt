@@ -1,13 +1,9 @@
 fastapi
 uvicorn[standard]
-python-dotenv
 pandas
-numpy
 pyarrow
-openpyxl
-plotly
-scipy
-scikit-bio
-python-multipart
 pyyaml
-rdkit
+scipy
+numba
+python-multipart
+openpyxl

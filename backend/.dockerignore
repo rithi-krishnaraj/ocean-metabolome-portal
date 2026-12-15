@@ -1,5 +1,7 @@
 __pycache__
 *.pyc
 .venv
-datasets
-.env
+data
+Makefile
+docker-compose*.yml
+README.md

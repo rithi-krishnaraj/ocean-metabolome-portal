@@ -1,0 +1,24 @@
+# Base service. Combine with docker-compose-dev.yml (local); see the Makefile.
+services:
+  omp2-backend:
+    image: omp2-backend
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: omp2-backend
+    # run as the host user (set by the Makefile) so the datasets it imports stay theirs
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    volumes:
+      # the datasets; the API imports, renames and deletes them here
+      - ./data:/app/data
+    environment:
+      - PYTHONUNBUFFERED=1
+      # owners (comma-separated GNPS2 usernames): they add and remove admins on the Admin page.
+      # Owners and admins may add/edit/delete datasets; reading stays open.
+      # Override in a .env file: OCEAN_OWNERS=a,b
+      - OCEAN_OWNERS=${OCEAN_OWNERS:-rithi1203,daniel}
+      # optional first admins, used only while data/.admins.json doesn't exist yet
+      - OCEAN_ADMINS=${OCEAN_ADMINS:-}
+      # optional: scripts may send this as X-Admin-Token instead of signing in
+      - ADMIN_TOKEN=${ADMIN_TOKEN:-}
+    restart: unless-stopped

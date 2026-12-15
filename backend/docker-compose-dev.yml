@@ -1,0 +1,5 @@
+# Local: http://localhost:8002/api/datasets
+services:
+  omp2-backend:
+    ports:
+      - "8002:8002"
