@@ -1,6 +1,5 @@
 """
-The statistics dashboard's four analyses, as the Ocean Metabolome Portal's statistics panel
-(ocean-metabolome-portal: MapPage.jsx and backend/main.py) offered them:
+The statistics dashboard's four analyses:
 
     boxplot      one feature's intensity per sample, grouped by a metadata column, with a
                  Mann-Whitney U (2 groups) or Kruskal-Wallis (3+) test
@@ -20,27 +19,27 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
 
 import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
 from fastapi import HTTPException
 from scipy import linalg, sparse, stats
-from scipy.spatial import distance as sdist
+from scipy.spatial import distance
 
 import progress
+from tables import ANNOTATION_ID_COLS
 
 try:
     import numba
     HAVE_NUMBA = True
-except ImportError:  # pragma: no cover
+except ImportError:
     HAVE_NUMBA = False
 
-try:  # optional: SMILES -> formula (the old portal's third formula source)
-    from rdkit import Chem as _Chem, RDLogger as _RDLogger
-    from rdkit.Chem import rdMolDescriptors as _rdMD
-    _RDLogger.DisableLog("rdApp.*")
+try:  # optional: SMILES -> formula (the third formula source)
+    from rdkit import Chem, RDLogger
+    from rdkit.Chem import rdMolDescriptors
+    RDLogger.DisableLog("rdApp.*")
     HAVE_RDKIT = True
 except ImportError:
     HAVE_RDKIT = False
@@ -69,13 +68,12 @@ class Result:
     warnings: list[str] = field(default_factory=list)
 
 
-def bad(msg: str) -> HTTPException:
+def bad_request(msg: str) -> HTTPException:
     return HTTPException(422, msg)
 
 
 def grouping_columns(md: pd.DataFrame) -> list[str]:
-    """Metadata columns to filter or group by: every column but the sample name, sorted
-    (the old portal's metadata_cols order)."""
+    """Metadata columns to filter or group by: every column but the sample name, sorted."""
     return sorted(c for c in md.columns if c != "filename")
 
 
@@ -89,10 +87,9 @@ def _natural(values) -> list[str]:
 
 
 def _pick_samples(view: DatasetView, column: str, categories, samples) -> pd.Index:
-    """Samples with a value in `column`, of the chosen `categories` and `samples` (None = all),
-    as the old portal's PCoA filter."""
+    """Samples with a value in `column`, of the chosen `categories` and `samples` (None = all)."""
     if column not in view.md.columns or column == "filename":
-        raise bad(f"'{column}' is not a metadata column of {view.name}.")
+        raise bad_request(f"'{column}' is not a metadata column of {view.name}.")
     values = view.md[column]
     keep = values != ""
     if categories is not None:
@@ -102,9 +99,7 @@ def _pick_samples(view: DatasetView, column: str, categories, samples) -> pd.Ind
     return view.md.index[keep.to_numpy()]
 
 
-# ---------------------------------------------------------------------------
-# Box plot with a group comparison
-# ---------------------------------------------------------------------------
+# ---- Box plot with a group comparison ----
 
 def box_stats(values: np.ndarray) -> dict:
     """n, detected, mean, quartiles (NumPy linear interpolation), Tukey whisker ends, min, max."""
@@ -120,7 +115,7 @@ def box_stats(values: np.ndarray) -> dict:
 
 def compare_groups(groups: dict[str, np.ndarray]) -> dict:
     """Mann-Whitney U (two-sided) for 2 groups, Kruskal-Wallis H for 3+, over the groups
-    with at least 2 values. As ocean-api's compare_groups."""
+    with at least 2 values."""
     usable = {k: np.asarray(v, float) for k, v in groups.items() if len(v) >= 2}
     if len(usable) < 2:
         return {"test": None, "statistic": None, "p_value": None, "n_groups": len(usable),
@@ -147,23 +142,23 @@ def compare_groups(groups: dict[str, np.ndarray]) -> dict:
 def boxplot(view: DatasetView, metabolite: str, group_by: str, groups=None, samples=None) -> Result:
     pos = view.position.get(metabolite)
     if pos is None:
-        raise bad(f"No feature '{metabolite}' in {view.name}.")
+        raise bad_request(f"No feature '{metabolite}' in {view.name}.")
     if group_by not in view.md.columns or group_by == "filename":
-        raise bad(f"'{group_by}' is not a metadata column of {view.name}.")
+        raise bad_request(f"'{group_by}' is not a metadata column of {view.name}.")
     raw = view.md[group_by]
-    label = raw.where(raw != "", "N/A")   # as the old box plot
+    label = raw.where(raw != "", "N/A")
     keep = np.ones(len(view.samples), dtype=bool)
     if groups is not None:            # metadata values; "" = samples with no value
         keep &= raw.isin(groups).to_numpy()
     if samples is not None:
         keep &= view.md.index.isin(samples)
     if not keep.any():
-        raise bad("No samples left after the group and sample selection.")
+        raise bad_request("No samples left after the group and sample selection.")
     row = view.intensities.getrow(pos).toarray().ravel()
     values = pd.DataFrame({"sample_id": view.md.index[keep], "group": label[keep].to_numpy(),
                            "intensity": row[keep]})
 
-    order = sorted(values["group"].unique())    # the old box plot sorts groups by name
+    order = sorted(values["group"].unique())    # groups sorted by name
     by_group = {g: values.loc[values["group"] == g, "intensity"].to_numpy() for g in order}
     box = pd.DataFrame([{"group": g, **box_stats(v)} for g, v in by_group.items()])
     test = compare_groups(by_group)
@@ -188,16 +183,13 @@ def boxplot(view: DatasetView, metabolite: str, group_by: str, groups=None, samp
                   {"group": order}, warnings)
 
 
-# ---------------------------------------------------------------------------
-# Distances, PCoA, PERMANOVA
-# ---------------------------------------------------------------------------
+# ---- Distances, PCoA, PERMANOVA ----
 
 METRICS = ("braycurtis", "canberra", "chebyshev", "cityblock", "correlation", "cosine", "euclidean",
            "hamming", "jaccard", "matching", "minkowski", "seuclidean", "sqeuclidean")
 DENSE_LIMIT_BYTES = 2 << 30   # metrics other than Bray-Curtis need a dense samples x features matrix
 
-# Progress bar steps, and how fast each goes (measured on 8 cores; the bar's time left
-# corrects for a faster or slower server as it runs)
+# Progress bar steps, and how fast each goes (measured on 8 cores)
 PREPARE_STEP = "Preparing the samples' intensities"
 DISTANCE_STEP = "Calculating distances between samples"
 PCOA_STEP = "Calculating principal coordinates"
@@ -225,7 +217,7 @@ def _min_sums_numpy(indptr, idx, val, n):
 
 if HAVE_NUMBA:
     @numba.njit(cache=True)
-    def _by_sample(indptr, idx, n):  # pragma: no cover - compiled
+    def _by_sample(indptr, idx, n):
         # for each sample: the features it occurs in (sfeat), where in idx (spos), and
         # how many pairs it is in (work: the samples sharing each of its features)
         nf = len(indptr) - 1
@@ -247,9 +239,9 @@ if HAVE_NUMBA:
         return sptr, sfeat, spos, work
 
     @numba.njit(parallel=True, cache=True)
-    def _min_sums_rows(indptr, idx, val, sptr, sfeat, spos, S, lo, hi):  # pragma: no cover - compiled
+    def _min_sums_rows(indptr, idx, val, sptr, sfeat, spos, S, lo, hi):
         # S[a, b] = sum over features of min(x_a, x_b) for samples a in lo..hi-1, visiting only
-        # the samples each feature occurs in (from ocean-api/analysis.py). Parallel over a.
+        # the samples each feature occurs in. Parallel over a.
         for a in numba.prange(lo, hi):
             row = S[a]
             for q in range(sptr[a], sptr[a + 1]):
@@ -272,7 +264,7 @@ if HAVE_NUMBA:
             _min_sums_rows(indptr, idx, val, sptr, sfeat, spos, S, lo, hi)
             progress.update(DISTANCE_STEP, cumulative[hi - 1] / total if total else 1.0)
         return S
-else:  # pragma: no cover
+else:
     _min_sums = _min_sums_numpy
 
 
@@ -305,7 +297,7 @@ def _pairwise(A: np.ndarray, metric: str) -> np.ndarray:
     progress.update(DISTANCE_STEP)
     for lo in range(0, n, block):
         hi = min(lo + block, n)
-        D[lo:hi, lo:] = sdist.cdist(A[lo:hi], A[lo:], metric=metric, **extra)
+        D[lo:hi, lo:] = distance.cdist(A[lo:hi], A[lo:], metric=metric, **extra)
         done += (hi - lo) * (n - lo) - (hi - lo) * (hi - lo - 1) / 2
         progress.update(DISTANCE_STEP, done / total)
     D = np.triu(D, 1)
@@ -317,20 +309,20 @@ def distance_matrix(X: sparse.csr_matrix, metric: str) -> np.ndarray:
     progress.update(PREPARE_STEP)
     if metric == "braycurtis":
         return bray_curtis(X)
-    X = X[np.flatnonzero(X.getnnz(axis=1))]   # features detected in none of these samples (as the old portal)
+    X = X[np.flatnonzero(X.getnnz(axis=1))]   # drop features detected in none of these samples
     if X.shape[0] * X.shape[1] * 8 > DENSE_LIMIT_BYTES:
-        raise bad(f"{X.shape[1]:,} samples x {X.shape[0]:,} features is too large for the {metric} "
+        raise bad_request(f"{X.shape[1]:,} samples x {X.shape[0]:,} features is too large for the {metric} "
                   "distance; use braycurtis or select fewer samples.")
     with np.errstate(invalid="ignore", divide="ignore"):
         D = _pairwise(X.T.toarray(), metric)
     if not np.isfinite(D).all():
-        raise bad(f"The {metric} distance is undefined for some of these samples (e.g. a sample with no "
+        raise bad_request(f"The {metric} distance is undefined for some of these samples (e.g. a sample with no "
                   "detected features, or a feature with no variance); choose another metric or other samples.")
     return D
 
 
 def pcoa(D: np.ndarray, dims: int = 10) -> tuple[np.ndarray, np.ndarray]:
-    """Classical PCoA (ocean-api/analysis.py). Returns (coordinates n x dims, proportion
+    """Classical PCoA. Returns (coordinates n x dims, proportion
     explained per axis = eigenvalue / trace of the centred matrix, as scikit-bio)."""
     n = D.shape[0]
     dims = max(1, min(dims, n - 1))
@@ -355,7 +347,7 @@ def _within_ss_numpy(D2, labels, sizes):
 
 if HAVE_NUMBA:
     @numba.njit(parallel=True, cache=True)
-    def _within_ss_many(D2, label_sets, sizes):  # pragma: no cover - compiled
+    def _within_ss_many(D2, label_sets, sizes):
         out = np.zeros(label_sets.shape[0])
         n = D2.shape[0]
         for p in numba.prange(label_sets.shape[0]):
@@ -369,13 +361,13 @@ if HAVE_NUMBA:
                         acc[gi] += row[j]
             out[p] = (acc / sizes).sum()
         return out
-else:  # pragma: no cover
+else:
     def _within_ss_many(D2, label_sets, sizes):
         return np.array([_within_ss_numpy(D2, l, sizes) for l in label_sets])
 
 
 def permanova(D: np.ndarray, groups, permutations: int = 999, seed: int = 0) -> dict:
-    """PERMANOVA (Anderson 2001): pseudo-F, permutation p-value, R² (ocean-api/analysis.py)."""
+    """PERMANOVA (Anderson 2001): pseudo-F, permutation p-value, R²."""
     codes, names = pd.factorize(pd.Series(list(groups)).astype(str))
     n, k = len(codes), len(names)
     sizes = np.bincount(codes, minlength=k).astype(np.float64)
@@ -403,26 +395,26 @@ def _pcoa_seconds(view: DatasetView, n: int, distance_metric: str) -> dict:
     entries = view.intensities.nnz * share
     if distance_metric == "braycurtis":
         prepare = entries / BRAY_CURTIS_ENTRIES_PER_SECOND
-        distance = (per_feature ** 2).sum() * share ** 2 / BRAY_CURTIS_PAIRS_PER_SECOND
+        distance_seconds = (per_feature ** 2).sum() * share ** 2 / BRAY_CURTIS_PAIRS_PER_SECOND
     else:
         prepare = entries / DENSE_ENTRIES_PER_SECOND
         features = (per_feature > 0).sum()
-        distance = n * n / 2 * features / DENSE_VALUES_PER_SECOND[distance_metric]
-    return {PREPARE_STEP: prepare, DISTANCE_STEP: distance, PCOA_STEP: n ** 3 / EIGEN_PER_SECOND,
+        distance_seconds = n * n / 2 * features / DENSE_VALUES_PER_SECOND[distance_metric]
+    return {PREPARE_STEP: prepare, DISTANCE_STEP: distance_seconds, PCOA_STEP: n ** 3 / EIGEN_PER_SECOND,
             PERMANOVA_STEP: 1000 * n * n / 2 / PERMANOVA_PAIRS_PER_SECOND}
 
 
 def pcoa_permanova(view: DatasetView, distance_metric: str, attribute: str, categories=None, samples=None,
-                   color_by: Optional[str] = None, x_axis: str = "PC1", y_axis: str = "PC2",
+                   color_by: str | None = None, x_axis: str = "PC1", y_axis: str = "PC2",
                    distances=None) -> Result:
-    """As the old portal's /api/map/pcoa. `distances(samples, metric)` may supply a cached
-    distance matrix."""
+    """PCoA of the chosen samples, coloured by `color_by`, with PERMANOVA over its groups.
+    `distances(samples, metric)` may supply a cached distance matrix."""
     color_by = color_by or attribute
     if color_by not in view.md.columns or color_by == "filename":
-        raise bad(f"'{color_by}' is not a metadata column of {view.name}.")
-    chosen = sorted(_pick_samples(view, attribute, categories, samples))   # sorted, as the old portal
+        raise bad_request(f"'{color_by}' is not a metadata column of {view.name}.")
+    chosen = sorted(_pick_samples(view, attribute, categories, samples))
     if len(chosen) < 2:
-        raise bad(f"PCoA needs at least 2 samples; {len(chosen)} left after filtering.")
+        raise bad_request(f"PCoA needs at least 2 samples; {len(chosen)} left after filtering.")
     cols = [view.md.index.get_loc(s) for s in chosen]
     progress.plan(_pcoa_seconds(view, len(chosen), distance_metric))
     D = distances(tuple(chosen), distance_metric) if distances else \
@@ -433,7 +425,7 @@ def pcoa_permanova(view: DatasetView, distance_metric: str, attribute: str, cate
     axes = [f"PC{i + 1}" for i in range(k)]
     for a in (x_axis, y_axis):
         if a not in axes:
-            raise bad(f"{a} is not available: {len(chosen)} samples give axes PC1 to PC{k}.")
+            raise bad_request(f"{a} is not available: {len(chosen)} samples give axes PC1 to PC{k}.")
 
     md = view.md.loc[chosen]
     coordinates = pd.DataFrame(coords, columns=axes)
@@ -477,9 +469,7 @@ def pcoa_permanova(view: DatasetView, distance_metric: str, attribute: str, cate
                   {"coordinates": coordinates, "variance": variance, "permanova": table}, groups, warnings)
 
 
-# ---------------------------------------------------------------------------
-# Molecular formulas: Van Krevelen and NOSC
-# ---------------------------------------------------------------------------
+# ---- Molecular formulas: Van Krevelen and NOSC ----
 
 CLASS_COLUMNS = ("superclass", "class", "subclass",
                  "npclassifier_superclass", "npclassifier_class", "npclassifier_pathway")
@@ -523,8 +513,8 @@ def formula_from_smiles(smiles: str) -> str:
     if not s or not HAVE_RDKIT:
         return ""
     try:
-        mol = _Chem.MolFromSmiles(s)
-        return _rdMD.CalcMolFormula(mol) if mol is not None else ""
+        mol = Chem.MolFromSmiles(s)
+        return rdMolDescriptors.CalcMolFormula(mol) if mol is not None else ""
     except Exception:
         return ""
 
@@ -558,8 +548,8 @@ def _col(names, *wanted, lower=False):
 
 
 def formula_features(view: DatasetView, include_msbuddy: bool) -> dict:
-    """The features with a molecular formula, and the TOP_FEATURES most intense of them, as
-    the old portal's _top_formula_rows: formula from the annotation's InChI, else the table's
+    """The features with a molecular formula, and the TOP_FEATURES most intense of them:
+    formula from the annotation's InChI, else the table's
     formula column, else its SMILES (RDKit); MSBuddy predictions only if asked; mean
     intensity over the biological samples (not blanks/controls/QC). One point per feature
     (its first annotation with a formula)."""
@@ -568,7 +558,7 @@ def formula_features(view: DatasetView, include_msbuddy: bool) -> dict:
     if not view.annotations.exists():
         return {**empty, "message": "This dataset has no annotation table."}
     names = pq.ParquetFile(view.annotations).schema_arrow.names
-    id_col = _col(names, "#Scan#", "row ID", "row_id", "query_scan")
+    id_col = _col(names, *ANNOTATION_ID_COLS)
     if not id_col:
         return {**empty, "message": "The annotation table has no feature ID column."}
     cols = {
@@ -580,13 +570,13 @@ def formula_features(view: DatasetView, include_msbuddy: bool) -> dict:
         **{c: _col(names, c) for c in CLASS_COLUMNS},
     }
     read = [id_col, *dict.fromkeys(c for c in cols.values() if c)]
-    an = pq.read_table(view.annotations, columns=read).to_pandas()
+    annotations = pq.read_table(view.annotations, columns=read).to_pandas()
 
     feature_pos = {}
     for i, rid in enumerate(view.features["row_id"]):
         feature_pos.setdefault(rid, i)
     picked, sources = {}, {"formula column": 0, "inchi": 0, "smiles": 0, "msbuddy": 0}
-    records = an.to_dict("records")
+    records = annotations.to_dict("records")
     progress.plan({FORMULA_STEP: len(records) / ANNOTATIONS_PER_SECOND,
                    MEAN_STEP: view.intensities.nnz / INTENSITIES_PER_SECOND})
     for n, rec in enumerate(records):
@@ -596,23 +586,28 @@ def formula_features(view: DatasetView, include_msbuddy: bool) -> dict:
         if rid not in feature_pos or rid in picked:
             continue
         name = _clean(rec.get(cols["name"])) if cols["name"] else ""
-        msb = (cols["spectrum"] and str(rec.get(cols["spectrum"]) or "").startswith("MSB_")) or name.startswith("MSBuddy:")
-        if msb and not include_msbuddy:
+        is_msbuddy = name.startswith("MSBuddy:")
+        if cols["spectrum"] and str(rec.get(cols["spectrum"]) or "").startswith("MSB_"):
+            is_msbuddy = True
+        if is_msbuddy and not include_msbuddy:
             continue
         # the InChI first: it is the structure's own formula (library formula columns have mistakes)
+        inchi_formula = formula_from_inchi(rec.get(cols["inchi"])) if cols["inchi"] else ""
         formula, source = "", ""
-        if cols["inchi"] and formula_from_inchi(rec.get(cols["inchi"])):
-            formula, source = formula_from_inchi(rec[cols["inchi"]]), "inchi"
+        if inchi_formula:
+            formula, source = inchi_formula, "inchi"
         elif cols["formula"] and _clean(rec.get(cols["formula"])):
             formula, source = _clean(rec[cols["formula"]]), "formula column"
-        elif cols["smiles"] and formula_from_smiles(rec.get(cols["smiles"])):
-            formula, source = formula_from_smiles(rec[cols["smiles"]]), "smiles"
+        elif cols["smiles"]:
+            smiles_formula = formula_from_smiles(rec.get(cols["smiles"]))
+            if smiles_formula:
+                formula, source = smiles_formula, "smiles"
         if not formula:
             continue
         counts = element_counts(formula)
         if not counts.get("C"):
             continue
-        source = "msbuddy" if msb else source
+        source = "msbuddy" if is_msbuddy else source
         sources[source] += 1
         picked[rid] = {"formula": formula, "formula_source": source, "compound_name": name, "counts": counts,
                        **{c: (_clean(rec.get(cols[c])) if cols[c] else "") or "Unclassified" for c in CLASS_COLUMNS}}
@@ -633,7 +628,7 @@ def formula_features(view: DatasetView, include_msbuddy: bool) -> dict:
         for pos in order.tolist():
             f = view.features.iloc[pos]
             p = picked[f["row_id"]]
-            counts = p.pop("counts") if "counts" in p else element_counts(p["formula"])
+            counts = p.pop("counts")
             intensity = float(mean[pos])
             c = counts["C"]
             rows.append({
@@ -641,7 +636,7 @@ def formula_features(view: DatasetView, include_msbuddy: bool) -> dict:
                 "intensity": intensity,
                 "o_c": counts.get("O", 0) / c, "h_c": counts.get("H", 0) / c, "nosc": nosc(counts),
                 **{k: p[k] for k in CLASS_COLUMNS},
-                # marker size, as the old plots: clip(1.5 log10(mean intensity), 5, 18); 6 if 0
+                # marker size: clip(1.5 log10(mean intensity), 5, 18); 6 if 0
                 "marker_size": float(np.clip(1.5 * np.log10(intensity), 5, 18)) if intensity > 0 else 6.0,
             })
     return {"rows": pd.DataFrame(rows), "total_features": total, "annotated_features": len(picked),
@@ -655,7 +650,7 @@ def _filter_points(rows: pd.DataFrame, filter_by: str, categories, search: str) 
     if categories is not None:
         keep &= rows[filter_by].isin(categories).to_numpy()
     q = (search or "").strip().lower()
-    if q:   # the old plots' search fields
+    if q:   # the plots' search fields
         hit = np.zeros(len(rows), dtype=bool)
         for c in ("metabolite", "formula", "compound_name", "superclass", "class", "subclass"):
             hit |= rows[c].str.lower().str.contains(q, regex=False).to_numpy()

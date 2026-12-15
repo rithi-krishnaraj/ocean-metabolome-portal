@@ -18,9 +18,10 @@ function esriTiles(service, maxzoom, attribution = '') {
 const ESRI_LABELS = esriTiles('Reference/World_Boundaries_and_Places', 19, 'Labels &copy; Esri')
 
 // Esri's label tiles have light text, which is hard to read on the light ocean map.
-// Tiles requested as blacklabels://... are redrawn with black text on white edges.
-maplibregl.addProtocol('blacklabels', async (params, abortController) => {
-  const response = await fetch(params.url.replace('blacklabels://', 'https://'), { signal: abortController.signal })
+// Tiles requested as dark-labels://... are redrawn with black text on white edges.
+// MapLibre only runs custom tile loading for URLs with their own scheme, hence the protocol.
+maplibregl.addProtocol('dark-labels', async (params, abortController) => {
+  const response = await fetch(params.url.replace('dark-labels://', 'https://'), { signal: abortController.signal })
   const bitmap = await createImageBitmap(await response.blob())
   const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
   const context = canvas.getContext('2d')
@@ -41,7 +42,7 @@ maplibregl.addProtocol('blacklabels', async (params, abortController) => {
 
 const ESRI_BLACK_LABELS = {
   ...ESRI_LABELS,
-  tiles: ESRI_LABELS.tiles.map((url) => url.replace('https://', 'blacklabels://')),
+  tiles: ESRI_LABELS.tiles.map((url) => url.replace('https://', 'dark-labels://')),
 }
 
 function rasterStyle(imagery, labels = ESRI_LABELS) {

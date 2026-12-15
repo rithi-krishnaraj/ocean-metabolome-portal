@@ -12,10 +12,10 @@ export default function App() {
   )
 }
 
+const COLOR_BY_NAMES = { _dataset: 'Dataset', _filename: 'Filename' }
+
 // The top bar and the current page. The map's "Color By", "Reset Filters" and tour
 // controls live in the top bar, so their state is kept here and passed to the map.
-const COLOR_BY_NAMES = { _dataset: 'Dataset', _sample_id: 'Filename' }
-
 function Layout() {
   const location = useLocation()
   const [colorBy, setColorBy] = useState('_dataset')

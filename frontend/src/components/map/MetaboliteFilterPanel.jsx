@@ -4,16 +4,16 @@ import { getMetaboliteSamples, searchMetabolites } from '../../api'
 
 const EMPTY_QUERY = {
   row_id: '',
-  row_retention_time: '',
-  row_mz: '',
+  rt: '',
+  mz: '',
   annotation: '',
   has_annotation: false,
 }
 
 const QUERY_FIELDS = [
   { name: 'row_id', placeholder: 'row ID' },
-  { name: 'row_retention_time', placeholder: 'RT (min), e.g. 5.2 or 5-6' },
-  { name: 'row_mz', placeholder: 'row m/z (±10 ppm)' },
+  { name: 'rt', placeholder: 'RT (min), e.g. 5.2 or 5-6' },
+  { name: 'mz', placeholder: 'row m/z (±10 ppm)' },
   { name: 'annotation', placeholder: 'annotation / name' },
 ]
 
@@ -26,7 +26,7 @@ function formatNumber(value, digits) {
 }
 
 function featureKey(feature) {
-  return `${feature.dataset_safe}::${feature.metabolite}`
+  return `${feature.dataset}::${feature.metabolite}`
 }
 
 // The "Metabolite Filtering" panel: search metabolite features and show one on the map.
@@ -67,7 +67,7 @@ export default function MetaboliteFilterPanel({
     } catch (e) {
       setFeatures([])
       setTotalFeatures(0)
-      setError(e.message || 'Failed to run metabolite filtering.')
+      setError(e.message)
     } finally {
       setLoading(false)
     }
@@ -83,7 +83,7 @@ export default function MetaboliteFilterPanel({
   async function loadSamples(feature) {
     const key = featureKey(feature)
     if (samplesByFeature[key]) return samplesByFeature[key]
-    const samples = await getMetaboliteSamples(feature.dataset_safe, feature.metabolite)
+    const samples = await getMetaboliteSamples(feature.dataset, feature.metabolite)
     setSamplesByFeature((current) => ({ ...current, [key]: samples }))
     return samples
   }
@@ -93,7 +93,7 @@ export default function MetaboliteFilterPanel({
     try {
       await loadSamples(feature)
     } catch (e) {
-      setError(e.message || 'Failed to load the samples of this metabolite.')
+      setError(e.message)
     }
   }
 
@@ -102,9 +102,9 @@ export default function MetaboliteFilterPanel({
     setSelectedKey(featureKey(feature))
     try {
       const samples = await loadSamples(feature)
-      onShowOnMap({ ...feature, present_samples: samples.present }, samples.measured)
+      onShowOnMap(feature, samples.measured)
     } catch (e) {
-      setError(e.message || 'Failed to load the samples of this metabolite.')
+      setError(e.message)
     }
   }
 
@@ -212,8 +212,8 @@ export default function MetaboliteFilterPanel({
 }
 
 function FeatureRow({ feature, selected, presentSamples, onSelect, onShowOnMap, onSampleClick }) {
-  const detectedCount = feature.detected_sample_count ?? feature.sample_count
-  const totalCount = feature.sample_count
+  const detectedCount = feature.detected
+  const totalCount = feature.measured
   const sampleCountText =
     detectedCount === totalCount
       ? `${totalCount.toLocaleString()} samples`
@@ -232,7 +232,7 @@ function FeatureRow({ feature, selected, presentSamples, onSelect, onShowOnMap, 
         {feature.annotation ?? 'No annotation'}
       </p>
       <p className="text-[10px] text-slate-400 mt-1">
-        row ID: {feature.row_id} | m/z: {formatNumber(feature.row_mz, 4)} | RT: {formatNumber(feature.row_retention_time, 2)}
+        row ID: {feature.row_id} | m/z: {formatNumber(feature.mz, 4)} | RT: {formatNumber(feature.rt, 2)}
       </p>
       <p className="text-[10px] text-slate-400">{sampleCountText}</p>
 
@@ -243,15 +243,15 @@ function FeatureRow({ feature, selected, presentSamples, onSelect, onShowOnMap, 
             {!presentSamples && <p className="text-[10px] text-slate-500 italic">Loading samples…</p>}
             {(presentSamples ?? []).map((sample) => (
               <div
-                key={`${sample.dataset_safe}::${sample.sample_id}`}
+                key={`${sample.dataset}::${sample.filename}`}
                 className="text-[10px] text-slate-300 flex items-center justify-between border-b border-slate-800/40 py-0.5"
               >
                 <button
-                  onClick={() => onSampleClick(sample.dataset_safe, sample.sample_id)}
+                  onClick={() => onSampleClick(sample.dataset, sample.filename)}
                   className="truncate pr-2 text-left text-ocean-300 hover:text-ocean-100"
                   title="Focus this sample on map"
                 >
-                  {sample.sample_id}
+                  {sample.filename}
                 </button>
                 <span className="text-[9px] text-slate-500 truncate max-w-[80px]" title={feature.dataset}>
                   {feature.dataset}

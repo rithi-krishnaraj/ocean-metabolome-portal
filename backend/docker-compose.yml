@@ -1,11 +1,11 @@
 # Base service. Combine with docker-compose-dev.yml (local); see the Makefile.
 services:
-  omp2-backend:
-    image: omp2-backend
+  ocean-portal-backend:
+    image: ocean-portal-backend
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: omp2-backend
+    container_name: ocean-portal-backend
     # run as the host user (set by the Makefile) so the datasets it imports stay theirs
     user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     volumes:

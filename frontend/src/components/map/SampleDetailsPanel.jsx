@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { RefreshCw } from 'lucide-react'
+import { Maximize2, Minimize2, RefreshCw } from 'lucide-react'
 import { pointSampleId, pointSampleKey } from '../../lib/samples'
-import { getSampleMetabolites, getSampleMetadata } from '../../api'
+import { getSampleMetabolites } from '../../api'
 import useSampleData from '../../hooks/useSampleData'
 
 // A sample can have thousands of features, so they are loaded this many at a time.
 const FEATURES_PER_PAGE = 200
-// Wait this long after the last key press before searching, and after moving to a
-// sample before loading it.
+// Wait this long after a key press in the search box before loading the metabolites.
 const SEARCH_DELAY_MS = 250
 
 const TABS = [
@@ -79,10 +78,11 @@ export default function SampleDetailsPanel({
         </div>
         <button
           onClick={onToggleExpanded}
-          className="ml-2 mb-1 shrink-0 text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400 hover:text-slate-200 hover:bg-slate-700"
+          className="ml-2 mb-1 shrink-0 flex items-center gap-1 text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400 hover:text-slate-200 hover:bg-slate-700"
           title={expanded ? 'Collapse' : 'Expand'}
         >
-          {expanded ? '⊟ Collapse' : '⊞ Expand'}
+          {expanded ? <Minimize2 size={10} /> : <Maximize2 size={10} />}
+          {expanded ? 'Collapse' : 'Expand'}
         </button>
       </div>
 
@@ -105,7 +105,7 @@ export default function SampleDetailsPanel({
 
       {tab === 'metadata' && <MetadataTab point={point} expanded={expanded} />}
       {tab === 'metabolites' && (
-        <MetabolitesTab point={point} expanded={expanded} />
+        <MetabolitesTab key={pointSampleKey(point)} point={point} expanded={expanded} />
       )}
     </div>
   )
@@ -113,7 +113,7 @@ export default function SampleDetailsPanel({
 
 // The sample's metadata is loaded from the server when it is shown.
 function MetadataTab({ point, expanded }) {
-  const { data, loading } = useSampleData(point, getSampleMetadata)
+  const { data, loading } = useSampleData(point)
   const metadata = Object.entries(data ?? {})
     .filter(([column]) => column !== 'filename')
     .filter(([, value]) => String(value ?? '').trim() !== '' && String(value) !== 'N/A')
@@ -146,45 +146,50 @@ function MetadataTab({ point, expanded }) {
   )
 }
 
-// The metabolites are loaded from the server while this tab is open: a page at a time,
-// and again for each search.
+// The metabolites are loaded from the server as soon as this tab opens: a page at a time,
+// and again for each search. A new sample gets a new tab (see its key), so the search starts empty.
 function MetabolitesTab({ point, expanded }) {
   const [search, setSearch] = useState('')
   const [result, setResult] = useState(null)
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState('')
-  const datasetId = point._dataset_safe
+  const datasetId = point._dataset
   const sampleId = pointSampleId(point)
   const searchText = search.trim()
 
   useEffect(() => {
-    setSearch('')
-    setResult(null)
-  }, [datasetId, sampleId])
-
-  useEffect(() => {
     let cancelled = false
+    const controller = new AbortController()
     setLoading(true)
     setError('')
-    const timer = setTimeout(() => {
-      getSampleMetabolites(datasetId, sampleId, { search: searchText, limit: FEATURES_PER_PAGE })
+
+    function load() {
+      getSampleMetabolites(datasetId, sampleId, {
+        search: searchText,
+        limit: FEATURES_PER_PAGE,
+        signal: controller.signal,
+      })
         .then((answer) => {
           if (!cancelled) setResult({ ...answer, search: searchText })
         })
         .catch((e) => {
           if (!cancelled) {
             setResult(null)
-            setError(e.message || 'Could not load the metabolites.')
+            setError(e.message)
           }
         })
         .finally(() => {
           if (!cancelled) setLoading(false)
         })
-    }, SEARCH_DELAY_MS)
+    }
+
+    // The first load starts at once; a search waits until typing pauses.
+    const searchTimer = setTimeout(load, searchText ? SEARCH_DELAY_MS : 0)
     return () => {
       cancelled = true
-      clearTimeout(timer)
+      clearTimeout(searchTimer)
+      controller.abort()
     }
   }, [datasetId, sampleId, searchText])
 
@@ -202,7 +207,7 @@ function MetabolitesTab({ point, expanded }) {
           : current,
       )
     } catch (e) {
-      setError(e.message || 'Could not load more metabolites.')
+      setError(e.message)
     } finally {
       setLoadingMore(false)
     }

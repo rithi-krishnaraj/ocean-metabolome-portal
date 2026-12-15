@@ -2,8 +2,9 @@
 Rewrite datasets' Parquet tables in row groups of tables.ROW_GROUP_ROWS rows, so the API
 reads only the part of a large table a page shows. Imports already save tables this way;
 this is for datasets imported before that. It also adds the `metabolite` column
-(tables.add_metabolite_column) to feature tables imported without one. It streams, one row group at a time, so even
-tables too large for memory are converted. Tables already in row groups are skipped.
+(tables.add_metabolite_column) to feature tables imported without one. It streams, one
+row group at a time, so even tables too large for memory are converted. Tables already in
+row groups are skipped.
 
     python convert.py                  every dataset in data/
     python convert.py <name> ...       just these datasets
@@ -23,7 +24,11 @@ def main(names: list[str]) -> None:
         if not (folder / "info.json").exists():
             sys.exit(f"No dataset '{folder.name}' in {DATA_DIR}")
         start = time.perf_counter()
-        done = [t for t in TABLES if parquet_path(folder, t).exists() and rechunk_parquet(parquet_path(folder, t))]
+        done = []
+        for table in TABLES:
+            path = parquet_path(folder, table)
+            if path.exists() and rechunk_parquet(path):
+                done.append(table)
         if parquet_path(folder, "features").exists() and \
                 add_metabolite_column(parquet_path(folder, "features"), parquet_path(folder, "annotations")):
             done.append("metabolite column")

@@ -41,7 +41,7 @@ export default function AnalysisPanel({ open, onClose, datasets }) {
         </button>
       </div>
 
-      <div className="flex flex-wrap gap-x-4 gap-y-1.5 py-2 border-b border-slate-850">
+      <div className="flex flex-wrap gap-x-4 gap-y-1.5 py-2 border-b border-slate-800">
         {ANALYSES.map((name) => (
           <label key={name} className="flex items-center gap-2 text-[11px] text-slate-200 cursor-pointer">
             <input
@@ -59,12 +59,12 @@ export default function AnalysisPanel({ open, onClose, datasets }) {
 
       {analysis === 'PCoA' && !pcoaExpanded && (
         <div className="text-center py-6 mt-2">
-          <p className="text-xs text-slate-400">PCoA analysis is active but collapsed.</p>
+          <p className="text-xs text-slate-400">PCoA is collapsed.</p>
           <button
             onClick={() => setPcoaExpanded(true)}
             className="mt-2 rounded bg-ocean-700 hover:bg-ocean-600 px-3 py-1.5 text-xs text-white"
           >
-            Expand PCoA Dashboard
+            Expand PCoA
           </button>
         </div>
       )}

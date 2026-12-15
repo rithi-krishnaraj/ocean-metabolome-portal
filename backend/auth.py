@@ -40,6 +40,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
 import admins
+from importer import USER_AGENT
 from tables import DATA_DIR
 
 GNPS2_AUTH_URL = os.environ.get("GNPS2_AUTH_URL", "https://ai.gnps2.org").rstrip("/")
@@ -92,7 +93,7 @@ def gnps2_check_password(username: str, password: str) -> str:
     HTTPException(502) if GNPS2 can't be reached."""
     jar = http.cookiejar.CookieJar()
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
-    headers = {"content-type": "application/json", "User-Agent": "ocean-portal-api"}
+    headers = {"content-type": "application/json", "User-Agent": USER_AGENT}
 
     def call(method: str, path: str, body: dict | None = None):
         req = urllib.request.Request(f"{GNPS2_AUTH_URL}{path}", method=method, headers=headers,

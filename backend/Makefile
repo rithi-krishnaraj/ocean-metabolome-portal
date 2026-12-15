@@ -17,7 +17,7 @@ server-compose-down:
 #   make download ARGS="<task_id> <dataset_name>"  any FBMN or EB task (replaces that dataset if it exists)
 download:
 	$(DEV) build
-	docker run --rm --user $$(id -u):$$(id -g) -v "$(CURDIR)/data:/app/data" omp2-backend \
+	docker run --rm --user $$(id -u):$$(id -g) -v "$(CURDIR)/data:/app/data" ocean-portal-backend \
 		python importer.py $(or $(ARGS),454547be77d94ae1ad00d798046ee7a0 ocean_fbmn)
 
 # Rewrite datasets imported before chunked import in row groups (see convert.py);
@@ -26,12 +26,12 @@ download:
 #   make convert ARGS="<name> ..."     just these
 convert:
 	$(DEV) build
-	docker run --rm --user $$(id -u):$$(id -g) -v "$(CURDIR)/data:/app/data" omp2-backend python convert.py $(ARGS)
+	docker run --rm --user $$(id -u):$$(id -g) -v "$(CURDIR)/data:/app/data" ocean-portal-backend python convert.py $(ARGS)
 
 attach:
-	docker exec -i -t omp2-backend /bin/bash
+	docker exec -i -t ocean-portal-backend /bin/bash
 
 logs:
-	docker logs -f omp2-backend
+	docker logs -f ocean-portal-backend
 
 .PHONY: server-compose-interactive server-compose server-compose-down download convert attach logs

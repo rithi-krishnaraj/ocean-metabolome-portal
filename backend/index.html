@@ -741,7 +741,7 @@
     }
 
     // ---- Metabolite filtering --------------------------------------------------
-    // As the portal's MapPage: features detected in the filtered samples, found by row ID,
+    // Features detected in the filtered samples, found by row ID,
     // m/z, RT or annotation, most widely detected first; choosing one colours every
     // filtered sample by its intensity (cool → warm, log10 or linear; grey = not detected).
     let metSeq = 0, metTimer = null;
@@ -937,7 +937,7 @@
         el("button", { class: "link", onclick: () => chooseMetabolite(null) }, "Clear ✕"));
     }
 
-    // ---- Statistics: the old portal's four analyses ------------------------------------
+    // ---- Statistics: four analyses ------------------------------------------------------
     // The server calculates each analysis and writes its report: figures with their data,
     // tables, a summary and caveats (POST /api/stats/<test>/jobs?with_report=true, report.py).
     // This page only draws them. No sign-in is needed.
@@ -1039,7 +1039,7 @@
 
     const columnChoices = o => Object.keys(o.columns).map(c => [c, label(c)]);
 
-    // Categories of a metadata column with their samples, as the old panel: ticking a category
+    // Categories of a metadata column with their samples: ticking a category
     // ticks its samples; each category opens to pick single samples.
     function sampleSelector(o, col, state, includeEmpty) {
       const info = o.columns[col];

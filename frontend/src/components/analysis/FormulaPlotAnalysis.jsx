@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Flame, Layers, RefreshCw } from 'lucide-react'
 import { getCarbonOxStateData, getFormulaClasses, getVanKrevelenData } from '../../api'
 import Chart, { LIGHT_AXIS } from '../Chart'
@@ -17,7 +17,7 @@ const VAN_KREVELEN = {
   cacheName: 'vankrevelen',
   loadData: getVanKrevelenData,
   icon: Layers,
-  title: 'VAN KREVELEN PLOT',
+  title: 'Van Krevelen Plot',
   loadingTitle: 'Retrieving Annotated Features...',
   loadingText: 'Getting the 1000 most abundant features that have a molecular formula.',
   x: (point) => point.o_c,
@@ -32,12 +32,12 @@ const CARBON_OX_STATE = {
   cacheName: 'carbon-ox-state',
   loadData: getCarbonOxStateData,
   icon: Flame,
-  title: 'CARBON OXIDATION STATE',
+  title: 'Carbon Oxidation State',
   loadingTitle: 'Calculating Carbon Oxidation State...',
   loadingText: 'Computing COS values for the 1000 most abundant features that have a molecular formula.',
-  x: (point) => point.cos,
+  x: (point) => point.nosc,
   y: (point) => point.intensity,
-  hoverLine: (point) => `COS: ${point.cos.toFixed(3)}`,
+  hoverLine: (point) => `COS: ${point.nosc.toFixed(3)}`,
   xAxis: { title: 'Carbon Oxidation State (COS)' },
   yAxis: { title: 'Mean Intensity (log scale)', type: 'log' },
 }
@@ -91,13 +91,12 @@ function FormulaPlotAnalysis({ plot, visible, datasets, fetchOnce }) {
   const [selectedCategories, setSelectedCategories] = useState([])
   // Whether "Generate Plot" was clicked; from then on every change asks the server again.
   const [requested, setRequested] = useState(false)
-  const deferredSearch = useDeferredValue(search)
 
   const allCategories = useMemo(() => (classes?.[filterBy] ?? []).map((c) => c.value), [classes, filterBy])
 
   useEffect(() => {
     if (!datasetId && datasets.length > 0) {
-      setDatasetId(datasets[0].safe_name)
+      setDatasetId(datasets[0].name)
     }
   }, [datasets, datasetId])
 
@@ -113,7 +112,7 @@ function FormulaPlotAnalysis({ plot, visible, datasets, fetchOnce }) {
         if (!cancelled) setClasses(loaded)
       })
       .catch((e) => {
-        if (!cancelled) setError(e.message || 'Failed to load compound classes.')
+        if (!cancelled) setError(e.message)
       })
     return () => {
       cancelled = true
@@ -132,9 +131,9 @@ function FormulaPlotAnalysis({ plot, visible, datasets, fetchOnce }) {
       colorBy,
       filterBy,
       categories: selectedCategories.length === allCategories.length ? null : selectedCategories,
-      search: deferredSearch.trim(),
+      search: search.trim(),
     }),
-    [datasetId, includeMsbuddy, colorBy, filterBy, selectedCategories, allCategories, deferredSearch],
+    [datasetId, includeMsbuddy, colorBy, filterBy, selectedCategories, allCategories, search],
   )
 
   useEffect(() => {
@@ -149,7 +148,7 @@ function FormulaPlotAnalysis({ plot, visible, datasets, fetchOnce }) {
         })
         .catch((e) => {
           if (cancelled) return
-          setError(e.message || `Failed to fetch ${plot.name} data.`)
+          setError(e.message)
           setResult(null)
         })
         .finally(() => {
@@ -294,7 +293,7 @@ function FormulaPlotAnalysis({ plot, visible, datasets, fetchOnce }) {
         )}
 
         {result && (
-          <div className="rounded bg-slate-850 border border-slate-800 p-2.5 text-[11px] text-slate-400 space-y-1 font-sans mt-3">
+          <div className="rounded bg-slate-900 border border-slate-800 p-2.5 text-[11px] text-slate-400 space-y-1 font-sans mt-3">
             <p className="font-semibold text-slate-300">{plot.name} Statistics</p>
             <p>
               Features with a molecular formula:{' '}
@@ -304,7 +303,7 @@ function FormulaPlotAnalysis({ plot, visible, datasets, fetchOnce }) {
               Points shown (after filters): <span className="text-slate-200 font-medium">{shownPoints.length}</span>
             </p>
             <p>
-              Unique color groups: <span className="text-slate-200 font-medium">{traces.length}</span>
+              Color groups: <span className="text-slate-200 font-medium">{traces.length}</span>
             </p>
           </div>
         )}

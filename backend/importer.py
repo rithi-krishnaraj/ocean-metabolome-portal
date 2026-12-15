@@ -7,7 +7,7 @@ Import a GNPS task (FBMN or Everything Bagel) as a dataset; rename or delete dat
 The API runs the same commands when a dataset is added from the page, by task ID or by
 uploading its tables (csv, tsv, txt, xlsx or parquet; see import_files).
 
-Fetching follows ocean-metabolome-portal/backend/gnps_client.py (load_fbmn / load_eb):
+Fetching (load_fbmn / load_eb):
   - each GNPS2 file is tried on gnps2.org, then beta.gnps2.org, then de.gnps2.org;
   - the workflow comes from the task's job_parameters.yaml; a task GNPS2 doesn't know is
     taken to be a GNPS1 FBMN task, and FBMN falls back to GNPS1 if GNPS2 has no feature table;
@@ -16,13 +16,12 @@ Fetching follows ocean-metabolome-portal/backend/gnps_client.py (load_fbmn / loa
     Parquet in chunks (tables.csv_to_parquet), so a table never has to fit in memory;
     rows with too many fields are skipped and short rows padded, as pandas' tolerant
     parser does;
-  - the feature table is required; so is metadata with latitude and longitude columns,
-    found as the portal's validate_coordinates does (check_coordinates); annotations
-    are optional. The coordinate columns found go in info.json (lat_col, lon_col).
+  - the feature table is required; so is metadata with latitude and longitude columns
+    (check_coordinates); annotations are optional. The coordinate columns found go in info.json (lat_col, lon_col).
 The feature table then gets a `metabolite` column first: "rowID_mz_rt", plus
 "&Compound_Name" when the annotation table names that feature (tables.add_metabolite_column).
-Otherwise the tables are kept as GNPS made them (no EB column renames or dropped EB QC
-columns, as the portal does).
+Otherwise the tables are kept as GNPS made them (Everything Bagel columns are not renamed
+and its QC columns are not dropped).
 
 The tables are downloaded and converted in data/.import-<name>/, which then replaces
 data/<name>/ only once everything has worked. Progress goes to stdout, one line per step;
@@ -39,7 +38,6 @@ import sys
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Optional
 from urllib.parse import quote
 
 import pandas as pd
@@ -59,13 +57,12 @@ def step(message: str) -> None:
     print(message, flush=True)
 
 
-# ---- Fetching from GNPS (as in ocean-metabolome-portal/backend/gnps_client.py) ----
-
-DEFAULT_EXAMPLE_TASK_ID = "b661d12ba88745639664988329c1363e"  # a GNPS1 task
+# ---- Fetching from GNPS ----
 
 # GNPS servers reject Python's default User-Agent (HTTP 403).
-HTTP_HEADERS = {"User-Agent": "ocean-metabolome-portal/2.0 (+https://ocean-metabolome-portal.org)"}
-HTTP_TIMEOUT_S = 300
+USER_AGENT = "ocean-metabolome-portal/2.0 (+https://ocean-metabolome-portal.org)"
+HTTP_HEADERS = {"User-Agent": USER_AGENT}
+HTTP_TIMEOUT_SECONDS = 300
 
 GNPS2_SERVERS = ["https://gnps2.org", "https://beta.gnps2.org", "https://de.gnps2.org"]
 GNPS2_FBMN_FILES = {
@@ -98,14 +95,17 @@ GNPS1_FBMN_URLS = {
 # Each table is saved as <folder>/<table>.parquet as it downloads; the loaders return
 # "features" | "metadata" | "annotations" -> (rows, columns), or None for a table the task lacks.
 Shape = tuple[int, int]
-Shapes = dict[str, Optional[Shape]]
+Shapes = dict[str, Shape | None]
 
 
 class _Progress(io.RawIOBase):
     """A download stream that prints how much has arrived, every 50 MB."""
 
     def __init__(self, response, label: str):
-        self.response, self.label, self.got, self.shown = response, label, 0, 0
+        self.response = response
+        self.label = label
+        self.got = 0
+        self.shown = 0
 
     def readable(self) -> bool:
         return True
@@ -125,7 +125,7 @@ def _fetch_table(url: str, sep: str, label: str, dest: Path) -> Shape:
     raw = dest.with_name(dest.name + ".download")
     try:
         request = urllib.request.Request(url, headers=HTTP_HEADERS)
-        with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT_S) as response, open(raw, "wb") as f:
+        with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT_SECONDS) as response, open(raw, "wb") as f:
             shutil.copyfileobj(io.BufferedReader(_Progress(response, label), 1 << 20), f, 1 << 20)
         step(f"Converting {label} to Parquet")
         rows, cols, skipped = csv_to_parquet(raw, dest, sep)
@@ -167,7 +167,7 @@ def read_task_parameters(task_id: str) -> dict:
     for server in GNPS2_SERVERS:
         request = urllib.request.Request(_gnps2_url(server, task_id, GNPS2_TASK_PARAMS_PATH), headers=HTTP_HEADERS)
         try:
-            with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT_S) as response:
+            with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT_SECONDS) as response:
                 params = yaml.safe_load(response.read())
         except Exception:
             continue
@@ -191,7 +191,7 @@ def _read_gnps2_metadata(task_id: str, params: dict, dest: Path) -> Shape:
     return _read_gnps2_first(task_id, GNPS2_EB_METADATA_PATHS, "\t", "metadata", dest)
 
 
-def _read_optional(read, *args) -> Optional[Shape]:
+def _read_optional(read, *args) -> Shape | None:
     """Metadata and library matches are optional: a failed download yields None (and no
     file; the last argument is where the table goes)."""
     try:
@@ -222,17 +222,18 @@ def _clear_tables(folder: Path) -> None:
         parquet_path(folder, table).unlink(missing_ok=True)
 
 
-# ---- Coordinates (as in ocean-metabolome-portal/backend/data_processor.py) ------
+# ---- Coordinates ----
 # The portal maps every sample, so it only saves a dataset whose metadata has latitude
-# and longitude columns (validate_coordinates). The same rule applies here.
+# and longitude columns (check_coordinates).
 
 # checked in order, first match wins
 LAT_ALIASES = ["ATTRIBUTE_Latitude", "Latitude", "latitude", "lat", "LAT"]
 LON_ALIASES = ["ATTRIBUTE_Longitude", "Longitude", "longitude", "lon", "long", "LON"]
 
 
-def _find_coord_column(columns: list[str], aliases: list[str], kind: str) -> Optional[str]:
-    """Find coordinate column by exact alias first, then relaxed ATTRIBUTE_* matching."""
+def _find_coord_column(columns: list[str], aliases: list[str], kind: str) -> str | None:
+    """The latitude or longitude column: an alias (any case) first, then an ATTRIBUTE_*
+    column naming it, then any column naming it."""
     col_map = {str(c).strip(): str(c) for c in columns}
     lower_map = {k.lower(): v for k, v in col_map.items()}
 
@@ -241,7 +242,7 @@ def _find_coord_column(columns: list[str], aliases: list[str], kind: str) -> Opt
         if found is not None:
             return found
 
-    # Accept common variants like ATTRIBUTE_Latitude_WGS84 or ATTRIBUTE_GPS_Longitude.
+    # variants such as ATTRIBUTE_Latitude_WGS84 or ATTRIBUTE_GPS_Longitude
     token = "latitude" if kind == "lat" else "longitude"
     short_token = "lat" if kind == "lat" else "lon"
     for original in columns:
@@ -249,7 +250,7 @@ def _find_coord_column(columns: list[str], aliases: list[str], kind: str) -> Opt
         if c.startswith("attribute_") and (token in c or short_token in c):
             return str(original)
 
-    # Final fallback: any column mentioning latitude/longitude tokens.
+    # any column with latitude (longitude) in its name, then lat (lon)
     for original in columns:
         c = str(original).strip().lower()
         if token in c:
@@ -262,31 +263,20 @@ def _find_coord_column(columns: list[str], aliases: list[str], kind: str) -> Opt
     return None
 
 
-def validate_coordinates(md: Optional[pd.DataFrame]) -> tuple[bool, Optional[str], Optional[str]]:
-    """Return (has_coords, lat_col_name, lon_col_name)."""
-    if md is None or md.empty:
-        return False, None, None
-
-    cols = [str(c) for c in md.columns]
-    lat_col = _find_coord_column(cols, LAT_ALIASES, "lat")
-    lon_col = _find_coord_column(cols, LON_ALIASES, "lon")
-
-    return (lat_col is not None and lon_col is not None), lat_col, lon_col
-
-
-def check_coordinates(md: Optional[pd.DataFrame]) -> tuple[str, str]:
-    """The metadata's (latitude, longitude) column names; ImportFailed (with the portal's
-    message) if it has none."""
-    has_coords, lat_col, lon_col = validate_coordinates(md)
-    if not has_coords:
+def check_coordinates(md: pd.DataFrame | None) -> tuple[str, str]:
+    """The metadata's (latitude, longitude) column names; ImportFailed if it has none."""
+    lat_col, lon_col = None, None
+    if md is not None and not md.empty:
+        cols = [str(c) for c in md.columns]
+        lat_col = _find_coord_column(cols, LAT_ALIASES, "lat")
+        lon_col = _find_coord_column(cols, LON_ALIASES, "lon")
+    if lat_col is None or lon_col is None:
         raise ImportFailed("Dataset cannot be saved - metadata table does not include Latitude and Longitude columns")
     return lat_col, lon_col
 
 
 def load_fbmn(task_id: str, folder: Path) -> tuple[Shapes, str]:
     """FBMN tables from GNPS2, falling back to GNPS1. Returns (shapes, "GNPS2" | "GNPS1")."""
-    if task_id == DEFAULT_EXAMPLE_TASK_ID:
-        return _load_gnps1_fbmn(task_id, folder), "GNPS1"
     with ThreadPoolExecutor(max_workers=3) as pool:
         futures = {"features": pool.submit(_read_gnps2_path, task_id, *GNPS2_FBMN_FILES["features"],
                                            "feature table", parquet_path(folder, "features"))}
@@ -407,7 +397,8 @@ def _save_dataset(staging: Path, name: str, info: dict) -> None:
     md_path = parquet_path(staging, "metadata")
     lat_col, lon_col = check_coordinates(pd.read_parquet(md_path) if md_path.exists() else None)
 
-    folder, old = DATA_DIR / name, DATA_DIR / f".old-{name}"
+    folder = DATA_DIR / name
+    old = DATA_DIR / f".old-{name}"
     info = {"dataset_name": name, **info, "lat_col": lat_col, "lon_col": lon_col,
             **_visibility(folder)}
     (staging / "info.json").write_text(json.dumps(info) + "\n")

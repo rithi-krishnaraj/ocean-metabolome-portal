@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 
 import stats
+from tables import json_rows
 
 ALPHA = 0.05
 SMALL_GROUP = 3        # groups with fewer samples than this get a caveat
@@ -68,10 +69,6 @@ def plural(n: int, word: str, words: str | None = None) -> str:
 
 def color(i: int) -> str:
     return COLORS[i % len(COLORS)]
-
-
-def rows_of(df: pd.DataFrame) -> list[list]:
-    return df.astype(object).where(df.notna(), None).values.tolist()
 
 
 def box_traces(name: str, i: int, box: dict, values, labels, hover: str) -> list[dict]:
@@ -162,7 +159,7 @@ def _boxplot(res: stats.Result) -> dict:
         "yaxis": {"title": {"text": "Intensity (peak area)"}, "rangemode": "tozero"}}}
     columns = ["group", "n", "n_detected", "mean", "median", "q1", "q3", "min", "max"]
     return {"summary": summary, "figures": [{"title": "Intensity by group", "plotly": figure}],
-            "tables": [{"title": "Intensity by group", "columns": columns, "rows": rows_of(box[columns])}],
+            "tables": [{"title": "Intensity by group", "columns": columns, "rows": json_rows(box[columns])}],
             "caveats": caveats}
 
 
@@ -224,9 +221,9 @@ def _pcoa(res: stats.Result) -> dict:
                       "marker": {"color": COLORS[0]}, "hovertemplate": "%{x}: %{y:.2f}%<extra></extra>"}],
             "layout": {"title": {"text": "Variation explained per axis"},
                        "yaxis": {"title": {"text": "% of variation"}}, "height": 320}}
-    tables = [{"title": "Variation explained", "columns": ["axis", "percent_explained"], "rows": rows_of(variance)}]
+    tables = [{"title": "Variation explained", "columns": ["axis", "percent_explained"], "rows": json_rows(variance)}]
     if perm:
-        tables.insert(0, {"title": "PERMANOVA", "columns": ["metric", "value"], "rows": rows_of(res.tables["permanova"])})
+        tables.insert(0, {"title": "PERMANOVA", "columns": ["metric", "value"], "rows": json_rows(res.tables["permanova"])})
     return {"summary": summary, "figures": [{"title": "PCoA", "plotly": scatter}, {"title": "Variation explained", "plotly": bars}],
             "tables": tables, "caveats": caveats}
 
@@ -257,12 +254,12 @@ def _formula_caveats(s: dict) -> list[str]:
 
 def _class_counts(res: stats.Result, by: str) -> dict:
     counts = res.tables["class_counts"]
-    return {"title": f"Features per {CLASS_LABELS[by]}", "columns": [by, "n_features"], "rows": rows_of(counts)}
+    return {"title": f"Features per {CLASS_LABELS[by]}", "columns": [by, "n_features"], "rows": json_rows(counts)}
 
 
 def _sources(res: stats.Result) -> dict:
     return {"title": "Where the formulas come from", "columns": ["source", "n_features"],
-            "rows": rows_of(res.tables["formula_sources"])}
+            "rows": json_rows(res.tables["formula_sources"])}
 
 
 def _point_trace(part: pd.DataFrame, name: str, i: int, x, y, size, values: str) -> dict:
@@ -350,7 +347,7 @@ def _nosc(res: stats.Result) -> dict:
                             "yaxis": {"title": {"text": "Number of features"}}}}
     caveats.append("NOSC ignores halogens and other elements, and assumes the molecule is neutral.")
     table = {"title": f"NOSC per {CLASS_LABELS[by]}", "columns": ["class", "n_points", "median_nosc", "q1_nosc", "q3_nosc"],
-             "rows": rows_of(by_class)}
+             "rows": json_rows(by_class)}
     return {"summary": summary, "figures": [{"title": "NOSC", "plotly": figure},
                                             {"title": "NOSC distribution", "plotly": histogram}],
             "tables": [table, _sources(res)], "caveats": caveats}

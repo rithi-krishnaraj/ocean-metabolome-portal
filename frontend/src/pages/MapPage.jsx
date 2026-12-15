@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import DeckGL from '@deck.gl/react'
 import { ScatterplotLayer } from '@deck.gl/layers'
 import MapLibreMap from 'react-map-gl/maplibre'
@@ -127,8 +127,8 @@ export default function MapPage({ colorBy, onColorOptionsChange, resetCount, tou
       const feature = shownMetabolite?.feature
       searchSamples({
         ...sampleQuery,
-        point_columns: colorBy === '_dataset' || colorBy === '_sample_id' ? [] : [colorBy],
-        metabolite: feature ? { dataset: feature.dataset_safe, metabolite: feature.metabolite } : undefined,
+        point_columns: colorBy === '_dataset' || colorBy === '_filename' ? [] : [colorBy],
+        metabolite: feature ? { dataset: feature.dataset, metabolite: feature.metabolite } : undefined,
       })
         .then((answer) => {
           if (cancelled) return
@@ -168,7 +168,7 @@ export default function MapPage({ colorBy, onColorOptionsChange, resetCount, tou
 
   // "Color By" offers the dataset, the filename and each metadata column the server lists values for.
   const colorOptions = useMemo(
-    () => ['_dataset', '_sample_id', ...categories.filter((c) => c.kind === 'values' && c.column !== sampleColumn).map((c) => c.column)],
+    () => ['_dataset', '_filename', ...categories.filter((c) => c.kind === 'values' && c.column !== sampleColumn).map((c) => c.column)],
     [categories, sampleColumn],
   )
 
@@ -179,14 +179,14 @@ export default function MapPage({ colorBy, onColorOptionsChange, resetCount, tou
   // The column the points are colored by: "Color By" once the server has sent its values,
   // until then the dataset. Every point already has its dataset and filename.
   const colorColumn =
-    colorBy === '_dataset' || colorBy === '_sample_id' || result?.point_columns.includes(colorBy) ? colorBy : '_dataset'
+    colorBy === '_dataset' || colorBy === '_filename' || result?.point_columns.includes(colorBy) ? colorBy : '_dataset'
 
   // Every value of the color column, with whether any sample shown has it.
   const colorValues = useMemo(() => {
     if (colorColumn === '_dataset') {
       return (result?.datasets ?? []).map((d) => ({ value: d.dataset_name, shown: (d.matching ?? 0) > 0 }))
     }
-    const column = colorColumn === '_sample_id' ? sampleColumn : colorColumn
+    const column = colorColumn === '_filename' ? sampleColumn : colorColumn
     const category = categories.find((c) => c.column === column)
     return (category?.values ?? []).map((v) => ({ value: shownValue(v.value), shown: v.count > 0 }))
   }, [colorColumn, categories, sampleColumn, result])
@@ -203,7 +203,7 @@ export default function MapPage({ colorBy, onColorOptionsChange, resetCount, tou
     const shownNames = new Set(
       (result?.datasets ?? [])
         .filter((d) => (d.matching ?? 0) > 0)
-        .filter((d) => !shownMetabolite || d.dataset_name === shownMetabolite.feature.dataset_safe)
+        .filter((d) => !shownMetabolite || d.dataset_name === shownMetabolite.feature.dataset)
         .map((d) => d.dataset_name),
     )
     const shown = datasetSummaries.filter((dataset) => shownNames.has(dataset.name))

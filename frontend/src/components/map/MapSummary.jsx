@@ -42,7 +42,7 @@ export default function MapSummary({ allDatasets, visibleDatasets, sampleCount, 
           </div>
           <div className="space-y-2.5 max-h-[50vh] overflow-y-auto pr-1">
             {allDatasets.map((dataset) => (
-              <DatasetCard key={dataset.safe_name} dataset={dataset} />
+              <DatasetCard key={dataset.name} dataset={dataset} />
             ))}
           </div>
         </div>

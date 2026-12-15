@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Database, Eye, EyeOff, Pencil, RefreshCw, Trash2 } from 'lucide-react'
+import { Database, Eye, EyeOff, Pencil, RefreshCw, Trash2, XCircle } from 'lucide-react'
 import { clearFailedImports, deleteDataset, updateDataset } from '../../api'
 import DatasetEditor from './DatasetEditor'
 
@@ -21,8 +21,7 @@ export default function DatasetLibrary({ datasets, onChange, onMessage, onError 
     onChange()
   }
 
-  // Refresh also clears failed imports from the list.
-  async function refresh() {
+  async function clearFailed() {
     try {
       await clearFailedImports()
     } catch (e) {
@@ -41,15 +40,24 @@ export default function DatasetLibrary({ datasets, onChange, onMessage, onError 
     onChange()
   }
 
+  const hasFailedImports = datasets.some((dataset) => dataset.status === 'failed')
+
   return (
     <div className="mt-8">
       <div className="flex items-center justify-between mb-3">
         <h2 className="text-lg font-bold text-slate-100 flex items-center gap-2">
           <Database size={18} className="text-ocean-400" /> Dataset Library
         </h2>
-        <button onClick={refresh} className="text-xs text-slate-400 hover:text-slate-200 flex items-center gap-1">
-          <RefreshCw size={12} /> Refresh
-        </button>
+        <div className="flex items-center gap-3">
+          {hasFailedImports && (
+            <button onClick={clearFailed} className="text-xs text-slate-400 hover:text-slate-200 flex items-center gap-1">
+              <XCircle size={12} /> Clear failed
+            </button>
+          )}
+          <button onClick={() => onChange()} className="text-xs text-slate-400 hover:text-slate-200 flex items-center gap-1">
+            <RefreshCw size={12} /> Refresh
+          </button>
+        </div>
       </div>
 
       {datasets.length === 0 ? (

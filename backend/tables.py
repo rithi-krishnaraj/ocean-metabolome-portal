@@ -16,7 +16,6 @@ Parquet (convert.py) streams the same way.
 import os
 import re
 from pathlib import Path
-from typing import Optional
 
 import pyarrow as pa
 import pyarrow.csv as pa_csv
@@ -31,10 +30,8 @@ TABLES = ("features", "metadata", "annotations")
 # tables, so a row group stays under ROW_GROUP_BYTES in memory.
 ROW_GROUP_ROWS = 10_000
 ROW_GROUP_BYTES = 128 << 20
-# CSV bytes parsed at a time (pyarrow parses a few blocks in parallel). On the Ocean
-# FBMN feature table (2,453 columns), 16 MB peaks at ~1 GB of memory, 64 MB at ~1.7 GB,
-# whatever the file's size. Column types are inferred from the first block; later
-# blocks that don't fit are handled by csv_to_parquet.
+# 16 MB of CSV at a time keeps memory near 1 GB for wide tables. Column types are inferred
+# from the first block; later blocks that don't fit are handled by csv_to_parquet.
 CSV_BLOCK_SIZE = 16 << 20
 
 
@@ -196,20 +193,17 @@ def rechunk_parquet(path: Path) -> bool:
     return True
 
 
-def table_shape_on_disk(path: Path) -> Optional[tuple[int, int]]:
-    """(rows, columns) of a saved table, or None if there is none."""
-    if not path.exists():
-        return None
-    f = pq.ParquetFile(path)
-    return f.metadata.num_rows, len(f.schema_arrow.names)
+def json_rows(df) -> list[list]:
+    """A DataFrame's rows as lists, with missing values as None (null in JSON)."""
+    return df.astype(object).where(df.notna(), None).values.tolist()
 
 
 # ---- The metabolite column ----------------------------------------------------
 
 METABOLITE_COL = "metabolite"
 FEATURE_KEY_COLS = ("row ID", "row m/z", "row retention time")
-# Everything Bagel library matches name these query_scan and NAME (the old portal's
-# EB_ANNOTATION_COLUMN_MAP renamed them to #Scan# and Compound_Name)
+# FBMN library matches name these #Scan# and Compound_Name; Everything Bagel's name them
+# query_scan and NAME
 ANNOTATION_ID_COLS = ("#Scan#", "row ID", "row_id", "query_scan")
 ANNOTATION_NAME_COLS = ("Compound_Name", "compound_name", "NAME")
 
@@ -223,11 +217,11 @@ def compound_names(annotations: Path) -> dict[str, str]:
     name_col = next((c for c in ANNOTATION_NAME_COLS if c in names), None)
     if not id_col or not name_col:
         return {}
-    an = pq.read_table(annotations, columns=[id_col, name_col]).to_pandas()
-    an[id_col] = an[id_col].map(_row_id)
-    an[name_col] = an[name_col].astype("string").str.strip()
-    an = an[an[name_col].notna() & (an[name_col] != "")].drop_duplicates(id_col)
-    return dict(zip(an[id_col], an[name_col]))
+    matches = pq.read_table(annotations, columns=[id_col, name_col]).to_pandas()
+    matches[id_col] = matches[id_col].map(_row_id)
+    matches[name_col] = matches[name_col].astype("string").str.strip()
+    matches = matches[matches[name_col].notna() & (matches[name_col] != "")].drop_duplicates(id_col)
+    return dict(zip(matches[id_col], matches[name_col]))
 
 
 def _row_id(v) -> str:
@@ -238,10 +232,9 @@ def _row_id(v) -> str:
 
 def add_metabolite_column(features: Path, annotations: Path) -> bool:
     """Put a `metabolite` column first in the feature table: "rowID_mz_rt", with
-    "&Compound_Name" appended for an annotated feature (m/z to 4 decimals, RT to 2, as
-    the portal and FBMN-STATS name features). Streams one row group at a time and keeps
-the row groups. Returns
-    False if the table already has one or lacks the row ID / m/z / RT columns."""
+    "&Compound_Name" appended for an annotated feature (m/z to 4 decimals, RT to 2).
+    Streams one row group at a time and keeps the row groups. Returns False if the table
+    already has one or lacks the row ID / m/z / RT columns."""
     f = pq.ParquetFile(features)
     names = f.schema_arrow.names
     if METABOLITE_COL in names or not all(c in names for c in FEATURE_KEY_COLS):

@@ -13,6 +13,9 @@ import time
 
 _local = threading.local()
 
+# The time left trusts the speed so far fully once this share of the work is done.
+FULLY_TRUSTED_SHARE = 0.2
+
 
 class Stopped(Exception):
     """The calculation was stopped from the page."""
@@ -73,7 +76,7 @@ class Progress:
                 since_plan = now - self.planned
                 if done > 0 and since_plan >= 1:
                     # from the expected times to the speed so far, more of it as more is done
-                    trust = min(1.0, fraction / 0.2)
+                    trust = min(1.0, fraction / FULLY_TRUSTED_SHARE)
                     left *= (1 - trust) + trust * since_plan / done
                 seconds_left = round(left, 1)
             return {"step": self.step, "fraction": round(self.shown, 4), "seconds_left": seconds_left,

@@ -5,12 +5,12 @@ services:
       dockerfile: Dockerfile
     container_name: ocean-backend
     volumes:
-      - ./backend/datasets:/app/datasets:rw
+      - ./backend/data:/app/data:rw
     networks:
       - default
     restart: unless-stopped
     env_file:
-      - .env   # provides ADMIN_PASSWORD
+      - .env   # optional backend settings (see README: Admin access)
     environment:
       - PYTHONUNBUFFERED=1
 

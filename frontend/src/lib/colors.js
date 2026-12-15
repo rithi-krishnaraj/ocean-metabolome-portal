@@ -30,7 +30,7 @@ export function rgb([red, green, blue]) {
 
 export const INTENSITY_GRADIENT = `linear-gradient(to right, ${INTENSITY_STOPS.map(([, color]) => rgb(color)).join(', ')})`
 
-export function hslToRgb(hue, saturation = 0.75, lightness = 0.6) {
+function hslToRgb(hue, saturation = 0.75, lightness = 0.6) {
   const amount = saturation * Math.min(lightness, 1 - lightness)
   const channel = (n) => {
     const k = (n + hue / 30) % 12

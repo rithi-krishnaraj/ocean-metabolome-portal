@@ -1,9 +1,10 @@
-import { useDeferredValue, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { BarChart3, RefreshCw } from 'lucide-react'
 import { getBoxplotData, getMetaboliteList, getMetadataSchema } from '../../api'
 import { categoryColor, rgb } from '../../lib/colors'
 import { toggleItem } from '../../lib/samples'
-import Chart from '../Chart'
+import Chart, { LIGHT_AXIS } from '../Chart'
+import useDebouncedValue from '../../hooks/useDebouncedValue'
 import { ColumnSelect, DatasetSelect, ErrorMessage, Field } from './controls'
 
 const BOX_STYLE = {
@@ -30,8 +31,8 @@ export default function BoxplotAnalysis({ visible, datasets, fetchOnce }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
-  // The list is searched on the server, with a deferred copy of the search so typing stays smooth.
-  const deferredMetaboliteSearch = useDeferredValue(metaboliteSearch)
+  // The list is searched on the server once typing pauses.
+  const debouncedMetaboliteSearch = useDebouncedValue(metaboliteSearch, 250)
 
   useEffect(() => {
     if (!datasetId) return
@@ -45,25 +46,25 @@ export default function BoxplotAnalysis({ visible, datasets, fetchOnce }) {
         setMetadataColumns(schema.columns ?? [])
         setGroupBy(schema.columns?.[0] ?? '')
       })
-      .catch((e) => setError(e.message || 'Failed to load dataset options'))
+      .catch((e) => setError(e.message))
       .finally(() => setLoading(false))
   }, [datasetId, fetchOnce])
 
   useEffect(() => {
     if (!datasetId) return
     let cancelled = false
-    const search = deferredMetaboliteSearch
+    const search = debouncedMetaboliteSearch
     fetchOnce(`metabolites|${datasetId}|${search.trim()}`, () => getMetaboliteList(datasetId, search))
       .then((list) => {
         if (!cancelled) setMetabolites(list)
       })
       .catch((e) => {
-        if (!cancelled) setError(e.message || 'Failed to load metabolites')
+        if (!cancelled) setError(e.message)
       })
     return () => {
       cancelled = true
     }
-  }, [datasetId, deferredMetaboliteSearch, fetchOnce])
+  }, [datasetId, debouncedMetaboliteSearch, fetchOnce])
 
   // A different dataset, metabolite, grouping or sample selection needs a new plot,
   // since the server groups the samples.
@@ -84,7 +85,7 @@ export default function BoxplotAnalysis({ visible, datasets, fetchOnce }) {
     try {
       setResult(await getBoxplotData(datasetId, metaboliteId, [...selectedSamples], groupBy))
     } catch (e) {
-      setError(e.message || 'Failed to fetch boxplot data')
+      setError(e.message)
       setResult(null)
     } finally {
       setLoading(false)
@@ -224,27 +225,26 @@ export default function BoxplotAnalysis({ visible, datasets, fetchOnce }) {
         {!loading && result && (
           <div className="w-full h-full flex flex-col">
             <h4 className="text-xs font-semibold text-slate-200 mb-2 truncate px-2">
-              Intensity Comparison: {metaboliteId} {groupBy ? `grouped by ${groupBy}` : ''}
+              Intensity Comparison: {metaboliteId} grouped by {groupBy}
             </h4>
             <Chart
               redrawOn={[result, groupBy, metaboliteId]}
-              data={boxplotTraces(result, metaboliteId, groupBy)}
+              data={boxplotTraces(result)}
               layout={{
                 autosize: true,
                 paper_bgcolor: 'white',
                 plot_bgcolor: 'white',
                 margin: { t: 30, r: 20, b: 80, l: 70 },
-                showlegend: !!groupBy,
+                showlegend: true,
                 xaxis: {
+                  ...LIGHT_AXIS,
                   tickangle: 45,
-                  tickfont: { size: 10, color: '#334155' },
-                  gridcolor: '#f1f5f9',
-                  linecolor: '#cbd5e1',
+                  tickfont: { ...LIGHT_AXIS.tickfont, size: 10 },
                 },
                 yaxis: {
+                  ...LIGHT_AXIS,
                   title: { text: 'Intensity', font: { size: 12, color: '#1e293b' }, standoff: 15 },
-                  tickfont: { size: 10, color: '#334155' },
-                  gridcolor: '#f1f5f9',
+                  tickfont: { ...LIGHT_AXIS.tickfont, size: 10 },
                   zerolinecolor: '#e2e8f0',
                 },
                 font: { color: '#1e293b' },
@@ -260,21 +260,8 @@ export default function BoxplotAnalysis({ visible, datasets, fetchOnce }) {
   )
 }
 
-// One box per group (as the server grouped the samples), or a single box when no
-// grouping column is chosen.
-function boxplotTraces(result, metaboliteId, groupBy) {
-  if (!groupBy) {
-    return [
-      {
-        ...BOX_STYLE,
-        x: result.data.map((row) => row.sample_id),
-        y: result.data.map((row) => row.intensity),
-        name: metaboliteId,
-        marker: { color: '#0ea5e9' },
-      },
-    ]
-  }
-
+// One box per group, as the server grouped the samples.
+function boxplotTraces(result) {
   const intensitiesByGroup = {}
   for (const row of result.data) {
     const group = row.group || 'N/A'

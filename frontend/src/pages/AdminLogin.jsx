@@ -7,7 +7,7 @@ const INPUT_STYLE =
   'w-full px-4 py-2 bg-slate-700 border border-slate-600 rounded-md text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-ocean-500 focus:border-transparent'
 
 // Asks for a GNPS2 username and password, then shows the admin page. The server checks
-// them with GNPS2 and only lets its admins (OCEAN_ADMINS) add, edit and delete datasets.
+// them with GNPS2 and only lets portal admins in (admins are managed on the Admin page).
 export default function AdminLogin() {
   const [loggedIn, setLoggedIn] = useState(() => getAdminToken() !== null)
   const [username, setUsername] = useState('')
@@ -32,7 +32,7 @@ export default function AdminLogin() {
       setLoggedIn(true)
       setError('')
     } catch (e) {
-      setError(e.message || 'Sign-in failed. Please try again.')
+      setError(e.message)
     } finally {
       setPassword('')
       setChecking(false)

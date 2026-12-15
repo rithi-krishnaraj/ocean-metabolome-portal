@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AlertTriangle, CheckCircle, Link, LogOut, Plus, RefreshCw, Upload, X } from 'lucide-react'
 import { addGnpsDataset, adminLogout, getAdminName, getMe, listDatasets, uploadDataset } from '../api'
-import { FileDrop, MetadataFileDrop } from '../components/FileDrop'
+import { FileDrop, MetadataFileDrop, TABLE_FILE_TYPES } from '../components/FileDrop'
 import DatasetLibrary from '../components/admin/DatasetLibrary'
 import AdminsSection from '../components/admin/AdminsSection'
 
-const TABLE_FILE_TYPES = '.csv,.tsv,.txt,.xlsx,.parquet'
 const DATASET_NAME_RULE = /^[A-Za-z0-9_-]{1,100}$/
 // While a dataset is being imported, the library is loaded again this often.
 const IMPORT_CHECK_MS = 3000

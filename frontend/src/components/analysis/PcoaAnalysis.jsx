@@ -56,7 +56,7 @@ export default function PcoaAnalysis({ visible, datasets, fetchOnce }) {
 
   useEffect(() => {
     if (!datasetId && datasets.length > 0) {
-      setDatasetId(datasets[0].safe_name)
+      setDatasetId(datasets[0].name)
     }
   }, [datasets, datasetId])
 
@@ -80,7 +80,7 @@ export default function PcoaAnalysis({ visible, datasets, fetchOnce }) {
         setAllSamples(samples)
         setSelectedSamples(new Set(samples.map((sample) => sample.sample_id)))
       })
-      .catch((e) => setError(e.message || 'Failed to initialize PCoA configuration.'))
+      .catch((e) => setError(e.message))
       .finally(() => setLoading(false))
   }, [datasetId])
 
@@ -102,7 +102,7 @@ export default function PcoaAnalysis({ visible, datasets, fetchOnce }) {
       setAllSamples(samples)
       setSelectedSamples(new Set(samples.map((sample) => sample.sample_id)))
     } catch (e) {
-      console.error(e)
+      setError(e.message)
     }
   }
 
@@ -121,17 +121,9 @@ export default function PcoaAnalysis({ visible, datasets, fetchOnce }) {
         x_axis: xAxis,
         y_axis: yAxis,
       })
-      if (data.error) {
-        setError(data.error)
-        setResult(null)
-        return
-      }
       setResult(data)
-      const firstColumn = data.metadata_columns?.[0]
-      if (!attribute && firstColumn) setAttribute(firstColumn)
-      if (!colorBy && firstColumn) setColorBy(firstColumn)
     } catch (e) {
-      setError(e.message || 'Failed to run PCoA filtering.')
+      setError(e.message || 'Could not run the PCoA.')
       setResult(null)
     } finally {
       setLoading(false)
@@ -280,7 +272,7 @@ function CategoryGroup({
   const matchingSamples = samples.filter((sample) => !search || sample.sample_id.toLowerCase().includes(search.toLowerCase()))
 
   return (
-    <div className="border border-slate-850 rounded p-1.5 bg-slate-900/20 space-y-1.5">
+    <div className="border border-slate-800 rounded p-1.5 bg-slate-900/20 space-y-1.5">
       <div className="flex items-center justify-between">
         <label className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer select-none min-w-0 flex-1">
           <input

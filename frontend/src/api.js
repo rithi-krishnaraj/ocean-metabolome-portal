@@ -19,8 +19,8 @@ export function clearAdminToken() {
   adminName = null
 }
 
-async function request(method, path, body) {
-  const options = { method, headers: {} }
+async function request(method, path, body, signal) {
+  const options = { method, headers: {}, signal }
   if (body instanceof FormData) {
     options.body = body
   } else if (body !== undefined) {
@@ -112,14 +112,13 @@ export const clearFailedImports = () => request('DELETE', '/imports/failed')
 
 // ---- Map ----
 
-// Every imported dataset: name, safe_name (the same), n_samples, n_features and has_coords.
+// Every imported dataset: name, n_samples, n_features and has_coords.
 export async function getDatasetSummaries() {
   // Hidden datasets are only listed for a signed-in admin; the map never shows them.
   const datasets = (await listDatasets()).filter((dataset) => dataset.available && !dataset.hidden)
   const details = await Promise.all(datasets.map((dataset) => getDataset(dataset.dataset_name)))
   return details.map((dataset) => ({
     name: dataset.dataset_name,
-    safe_name: dataset.dataset_name,
     n_samples: dataset.tables.metadata?.rows ?? 0,
     n_features: dataset.tables.features?.rows ?? 0,
     has_coords: !!(dataset.lat_col && dataset.lon_col),
@@ -127,14 +126,15 @@ export async function getDatasetSummaries() {
 }
 
 // The samples a sample query keeps (POST /api/samples/search), with every one that has
-// coordinates as a map point: _lat, _lon, _dataset, _dataset_safe, _sample_id (its
-// filename), _intensity (with query.metabolite) and its value in each of query.point_columns.
+// coordinates as a map point: _lat, _lon, _dataset, _filename, _intensity (with
+// query.metabolite) and its value in each of query.point_columns. The underscore keeps
+// these apart from the metadata columns.
 // query: datasets, search, filters, metabolite, point_columns.
 export async function searchSamples(query) {
   const result = await post('/samples/search', { ...query, points: true, limit: 1 })
   const points = result.points.map(([lat, lon, datasetIndex, filename, intensity, ...values]) => {
     const dataset = result.selected_datasets[datasetIndex]
-    const point = { _lat: lat, _lon: lon, _dataset: dataset, _dataset_safe: dataset, _sample_id: filename, _intensity: intensity }
+    const point = { _lat: lat, _lon: lon, _dataset: dataset, _filename: filename, _intensity: intensity }
     result.point_columns.forEach((column, index) => {
       point[column] = values[index]
     })
@@ -150,12 +150,12 @@ export async function getSampleMetadata(datasetId, sampleId) {
   return result.metadata
 }
 
-// The features detected in one sample, most intense first: metabolite, annotation, intensity, ...
 // One page of the features detected in a sample, most intense first, keeping only those
 // whose name or annotation contains the search text. Returns { total, matching, metabolites }.
-export async function getSampleMetabolites(datasetId, sampleId, { search = '', offset = 0, limit = 200 } = {}) {
+// signal (optional) cancels the request.
+export async function getSampleMetabolites(datasetId, sampleId, { search = '', offset = 0, limit = 200, signal } = {}) {
   const params = new URLSearchParams({ dataset: datasetId, sample: sampleId, search, offset, limit })
-  return get(`/samples/metabolites?${params}`)
+  return request('GET', `/samples/metabolites?${params}`, undefined, signal)
 }
 
 // A retention time as typed: "5-6" is that range, "5.2" is 5.1 to 5.3 minutes.
@@ -167,32 +167,22 @@ function retentionTimeRange(text) {
 }
 
 // The Metabolite Filtering search, in the samples sampleQuery keeps (as searchSamples).
-// query: row_id, row_mz (within 10 ppm), row_retention_time (see retentionTimeRange),
-// annotation, has_annotation.
+// query: row_id, mz (within 10 ppm), rt (see retentionTimeRange), annotation, has_annotation.
+// Each feature found: dataset, metabolite, row_id, mz, rt, annotation, detected, measured, ...
 export async function searchMetabolites(query, sampleQuery) {
-  const mz = Number(query.row_mz)
+  const mz = Number(query.mz)
   const result = await post('/metabolites/search', {
     samples: sampleQuery,
     row_id: query.row_id.trim(),
-    mz: query.row_mz.trim() && mz > 0 ? mz : null,
+    mz: query.mz.trim() && mz > 0 ? mz : null,
     mz_tolerance: 10,
     mz_unit: 'ppm',
-    ...retentionTimeRange(query.row_retention_time),
+    ...retentionTimeRange(query.rt),
     annotation: query.annotation.trim(),
     annotated_only: query.has_annotation,
     limit: 500,
   })
-  return {
-    total: result.total,
-    features: result.metabolites.map((feature) => ({
-      ...feature,
-      dataset_safe: feature.dataset,
-      row_mz: feature.mz,
-      row_retention_time: feature.rt,
-      detected_sample_count: feature.detected,
-      sample_count: feature.measured,
-    })),
-  }
+  return { total: result.total, features: result.metabolites }
 }
 
 // The samples (with coordinates) in which a feature was measured, and those where it was
@@ -209,7 +199,7 @@ export async function getMetaboliteSamples(datasetId, metabolite) {
   for (const [, , , filename, intensity] of result.points) {
     if (intensity == null) continue
     measured.push(filename)
-    if (intensity > 0) present.push({ dataset_safe: datasetId, sample_id: filename, intensity })
+    if (intensity > 0) present.push({ dataset: datasetId, filename, intensity })
   }
   present.sort((a, b) => b.intensity - a.intensity)
   return { measured, present }
@@ -262,11 +252,12 @@ export async function getBoxplotData(datasetId, metabolite, sampleIds, groupBy) 
 export async function runPcoa(settings) {
   const result = await post('/stats/pcoa', settings)
   const variance = tableRows(result.tables.variance)
+  const coordinates = tableRows(result.tables.coordinates)
   return {
-    ...pcoaFigures(result, tableRows(result.tables.coordinates), variance),
+    ...pcoaFigures(result, coordinates, variance),
     proportion_explained: variance.map((row) => row.percent_explained / 100),
-    permanova: result.tables.permanova.rows.map(([metric, value]) => ({ Metric: metric, Value: value })),
-    coordinates: tableRows(result.tables.coordinates).map(({ sample_id, ...values }) => ({ sample_id, coordinates: values })),
+    permanova: result.tables.permanova.rows.map(([metric, value]) => ({ metric, value })),
+    coordinates: coordinates.map(({ sample_id, ...values }) => ({ sample_id, coordinates: values })),
     warnings: result.warnings,
   }
 }
@@ -294,7 +285,4 @@ async function formulaPlot(test, { datasetId, includeMsbuddy, colorBy, filterBy,
 
 export const getVanKrevelenData = (settings) => formulaPlot('vankrevelen', settings)
 
-export async function getCarbonOxStateData(settings) {
-  const result = await formulaPlot('nosc', settings)
-  return { ...result, points: result.points.map((point) => ({ ...point, cos: point.nosc })) }
-}
+export const getCarbonOxStateData = (settings) => formulaPlot('nosc', settings)

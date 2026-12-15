@@ -20,7 +20,7 @@ export function DatasetSelect({ datasets, value, onChange, className = SELECT_ST
     <select value={value} onChange={(event) => onChange(event.target.value)} className={className}>
       <option value="">-- Select a Dataset --</option>
       {datasets.map((dataset) => (
-        <option key={dataset.safe_name} value={dataset.safe_name}>
+        <option key={dataset.name} value={dataset.name}>
           {dataset.name}
         </option>
       ))}

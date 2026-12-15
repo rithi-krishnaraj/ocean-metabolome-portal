@@ -1,7 +1,7 @@
 # How the statistics dashboard calculates its results
 
-The dashboard (`index.html`, the Statistics tab) offers the four analyses of the Ocean
-Metabolome Portal's statistics panel. Every number is calculated on the server in `stats.py`.
+The dashboard (`index.html`, the Statistics tab) offers four analyses. Every number is
+calculated on the server in `stats.py`.
 `report.py` then builds the figures, tables, summary and caveats the dashboard shows: the
 summary is fixed sentences with the calculated numbers filled in, and the figures already
 hold their data. No AI is involved.
@@ -56,7 +56,7 @@ in its feature table. A feature's intensity in a sample is its peak area in that
 Compares one feature's intensity across groups of samples, with one box for each value of a
 metadata column.
 
-### Parameters (called "Metabolite Boxplots" in the old panel)
+### Parameters
 
 | Parameter | Default | Meaning |
 |---|---|---|
@@ -81,7 +81,7 @@ The whisker ends follow Tukey's rule, with $IQR = Q_3 - Q_1$:
 - `upperfence` is the largest value that is at most $Q_3 + 1.5\,IQR$.
 
 Then it runs a rank test across the groups that have at least 2 samples. There must be at
-least 2 such groups. (The old panel only drew the plot and didn't run a test.)
+least 2 such groups.
 
 - **With 2 groups: Mann-Whitney U**, two-sided (SciPy). The groups are sorted by name. If
   $R_1$ is the sum of the first group's ranks when all values are ranked together, then
@@ -114,7 +114,7 @@ least 2 such groups. (The old panel only drew the plot and didn't run a test.)
 
 Tests whether the overall metabolite profiles of samples differ between groups.
 
-### Parameters (called "PCoA" in the old panel)
+### Parameters
 
 | Parameter | Default | Meaning |
 |---|---|---|
@@ -175,7 +175,7 @@ group labels (with a fixed seed). This means the smallest p-value it can give is
 
 Shows the elemental makeup of a dataset's most intense annotated features.
 
-### Parameters (called "Van Krevelen" in the old panel)
+### Parameters
 
 | Parameter | Default | Meaning |
 |---|---|---|
@@ -206,7 +206,7 @@ Shows the elemental makeup of a dataset's most intense annotated features.
    intensity**, and then applies the class filter and the search.
 4. It computes $O/C = n_O/n_C$ and $H/C = n_H/n_C$.
 5. `marker_size` is $\min(18, \max(5, 1.5 \log_{10} \bar{x}))$ when the mean intensity
-   $\bar{x}$ is above 0, and 6 otherwise (the same as the old plot).
+   $\bar{x}$ is above 0, and 6 otherwise.
 6. Features with no class are labeled `Unclassified`.
 
 ### Result
@@ -229,7 +229,7 @@ Shows the elemental makeup of a dataset's most intense annotated features.
 
 Shows how oxidized the carbon in the same features is, against their intensity.
 
-### Parameters (called "Carbon Ox State" in the old panel)
+### Parameters
 
 The same as the Van Krevelen diagram: `dataset`, `show_msbuddy`, `color_by`, `filter_by`,
 `categories` and `search`. It uses the same features (Van Krevelen, steps 1 to 3 and 6).
@@ -244,9 +244,6 @@ $$NOSC = 4 - \frac{4c + h - 3n - 2o + 5p - 2s}{c}$$
 This treats H as +1, N as −3, O as −2, P as +5 and S as −2. Other elements (halogens,
 metals) are ignored, and the charge is assumed to be 0. NOSC ranges from −4 (CH₄) to +4
 (CO₂).
-
-(The old portal's README gave $(2O + 3N + 2S - 5P - H + \text{halogens})/C$. That is the
-same formula with an extra halogen term, which its code never actually used.)
 
 For each class of `color_by`, it reports the number of points and the median and quartiles
 of NOSC (using NumPy's linear interpolation).

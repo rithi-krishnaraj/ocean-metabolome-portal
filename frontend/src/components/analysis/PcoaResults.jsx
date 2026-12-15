@@ -14,7 +14,7 @@ export default function PcoaResults({ result, loading, error, tab, onTabChange }
     if (error) return <PcoaError message={error} />
     return (
       <div className="flex flex-col items-center justify-center py-24 border border-dashed border-slate-800 rounded-lg bg-slate-950/50">
-        <BarChart3 size={32} className="text-slate-650 mb-3" />
+        <BarChart3 size={32} className="text-slate-600 mb-3" />
         <h4 className="text-xs font-semibold text-slate-300">PCoA Analysis is ready to run</h4>
         <p className="text-[10px] text-slate-500 mt-1 max-w-xs text-center">
           Configure your settings on the left pane and click <strong className="text-ocean-400">Calculate PCoA</strong> to
@@ -43,7 +43,7 @@ export default function PcoaResults({ result, loading, error, tab, onTabChange }
       {loading && (
         <div className="flex flex-col items-center justify-center py-24 text-slate-400 gap-2">
           <RefreshCw className="animate-spin text-ocean-500" size={24} />
-          <span className="text-xs">Running multivariate scaling calculations...</span>
+          <span className="text-xs">Running PCoA…</span>
         </div>
       )}
       {!loading && error && <PcoaError message={error} />}
@@ -150,11 +150,11 @@ function PermanovaTable({ result }) {
               <th className="px-3 py-2 font-semibold w-1/2">Value</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-850">
+          <tbody className="divide-y divide-slate-800">
             {result.permanova.map((row, index) => (
-              <tr key={index}className="hover:bg-slate-800/30 text-slate-300">
-                <td className="px-3 py-1.5 font-medium border-r border-slate-850 bg-slate-900/20">{row.Metric}</td>
-                <td className="px-3 py-1.5 font-mono">{row.Value}</td>
+              <tr key={index} className="hover:bg-slate-800/30 text-slate-300">
+                <td className="px-3 py-1.5 font-medium border-r border-slate-800 bg-slate-900/20">{row.metric}</td>
+                <td className="px-3 py-1.5 font-mono">{row.value}</td>
               </tr>
             ))}
           </tbody>
@@ -176,7 +176,7 @@ function CoordinatesTable({ result }) {
     .sort((a, b) => parseInt(a.slice(2)) - parseInt(b.slice(2)))
     .slice(0, 10)
 
-  const borderUnlessLast = (index) => (index < axisNames.length - 1 ? 'border-r border-slate-850' : '')
+  const borderUnlessLast = (index) => (index < axisNames.length - 1 ? 'border-r border-slate-800' : '')
 
   return (
     <div className="bg-slate-950 border border-slate-800 rounded-lg p-3 space-y-2">
@@ -197,11 +197,11 @@ function CoordinatesTable({ result }) {
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-850">
+          <tbody className="divide-y divide-slate-800">
             {rows.map((row) => (
               <tr key={row.sample_id} className="hover:bg-slate-800/30">
                 <td
-                  className="px-2 py-1 font-mono text-slate-200 font-medium truncate max-w-[120px] border-r border-slate-850"
+                  className="px-2 py-1 font-mono text-slate-200 font-medium truncate max-w-[120px] border-r border-slate-800"
                   title={row.sample_id}
                 >
                   {row.sample_id}

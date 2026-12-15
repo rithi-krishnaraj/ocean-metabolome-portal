@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import Papa from 'papaparse'
 import { AlertTriangle, FileText, Upload } from 'lucide-react'
 
+// The table file types the dataset upload accepts.
+export const TABLE_FILE_TYPES = '.csv,.tsv,.txt,.xlsx,.parquet'
+
 const LATITUDE_NAMES = ['latitude', 'lat', 'attribute_latitude']
 const LONGITUDE_NAMES = ['longitude', 'lon', 'long', 'attribute_longitude']
 
@@ -80,7 +83,7 @@ export function MetadataFileDrop({ onFile, file, onValidChange = () => {} }) {
       skipEmptyLines: true,
       error: () => {
         setWarning(
-          `⚠️ Could not read metadata headers from "${newFile.name}". ` +
+          `Could not read metadata headers from "${newFile.name}". ` +
             `Please upload a valid csv/tsv/txt metadata file with Latitude/Longitude columns.`,
         )
         onValidChange(false)
@@ -90,7 +93,7 @@ export function MetadataFileDrop({ onFile, file, onValidChange = () => {} }) {
         const headers = results.data[0] ?? []
         if (!Array.isArray(headers) || headers.length === 0) {
           setWarning(
-            `⚠️ Could not detect metadata headers in "${newFile.name}". ` +
+            `Could not detect metadata headers in "${newFile.name}". ` +
               `Please upload a valid metadata table with Latitude/Longitude columns.`,
           )
           onValidChange(false)
@@ -105,7 +108,7 @@ export function MetadataFileDrop({ onFile, file, onValidChange = () => {} }) {
           onValidChange(true)
         } else {
           setWarning(
-            `⚠️ No latitude/longitude columns detected in "${newFile.name}". ` +
+            `No latitude/longitude columns detected in "${newFile.name}". ` +
               `Expected columns like: Latitude, longitude, lat, lon. ` +
               `This dataset cannot be submitted to the dataset library.`,
           )
@@ -119,8 +122,8 @@ export function MetadataFileDrop({ onFile, file, onValidChange = () => {} }) {
   return (
     <div className="space-y-2">
       <FileDrop
-        label="Meta Data Table"
-        accept=".csv,.tsv,.txt,.xlsx,.parquet"
+        label="Metadata Table"
+        accept={TABLE_FILE_TYPES}
         onFile={check}
         file={file}
         hint="Must include Latitude & Longitude columns for map display"

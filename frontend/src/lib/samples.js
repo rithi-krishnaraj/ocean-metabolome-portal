@@ -5,11 +5,11 @@ export function sampleKey(datasetId, sampleId) {
 
 // A map point's sample ID is its filename (see searchSamples in api.js).
 export function pointSampleId(point) {
-  return String(point._sample_id ?? '').trim()
+  return String(point._filename ?? '').trim()
 }
 
 export function pointSampleKey(point) {
-  return sampleKey(point._dataset_safe, pointSampleId(point))
+  return sampleKey(point._dataset, pointSampleId(point))
 }
 
 // Returns a copy of the set with the item added, or removed if it was already there.
